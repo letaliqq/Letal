@@ -1,0 +1,5 @@
+# Copia este archivo como .dev.vars para desarrollo local (NO lo subas a GitHub).
+# Con DEV_BYPASS=true se omite el login de Cloudflare Access SOLO en tu computador.
+DEV_BYPASS=true
+DEV_EMAIL=correo-del-dueno@gmail.com
+GITHUB_TOKEN=

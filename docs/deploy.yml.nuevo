@@ -1,0 +1,53 @@
+name: Deploy to GitHub Pages
+
+on:
+  push:
+    branches: [master] # Si tu rama principal se llama main, cámbiala aquí
+  workflow_dispatch: # También lo dispara el botón "Publicar cambios" del panel
+  schedule:
+    - cron: "0 9 * * *" # Reconstruye cada día para reordenar los eventos que ya pasaron
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout your repository using git
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      # Descarga el contenido que el dueño editó en el panel (variable del repositorio CONTENT_URL).
+      # Si falla, se cancela el despliegue y la web actual sigue como estaba.
+      - name: Download site content
+        run: node scripts/fetch-content.mjs
+        env:
+          CONTENT_URL: ${{ vars.CONTENT_URL }}
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - name: Install, build, and upload your site
+        uses: withastro/action@v3
+        with:
+          package-manager: pnpm
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

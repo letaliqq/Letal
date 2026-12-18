@@ -1,0 +1,19 @@
+{
+  "name": "letal-admin",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "db:schema:local": "wrangler d1 execute letal-db --local --file=./schema.sql",
+    "db:seed:local": "wrangler d1 execute letal-db --local --file=./seed.sql",
+    "db:schema:remote": "wrangler d1 execute letal-db --remote --file=./schema.sql",
+    "db:seed:remote": "wrangler d1 execute letal-db --remote --file=./seed.sql",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^4.20250101.0",
+    "typescript": "^5.6.0",
+    "wrangler": "^4.0.0"
+  }
+}

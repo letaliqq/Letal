@@ -1,4 +1,5 @@
 ---
+import { asset } from "../../lib/utils";
 // src/components/secciones/Biografia.astro
 export interface Props {
   body: string;
@@ -36,7 +37,7 @@ const parrafos = body.split("\n\n").filter((p) => p.trim() !== "");
       imagen && imagen_posicion === "derecha" && (
         <div class="biografia-imagen-columna">
           <div class="biografia-imagen-contenedor">
-            <img src={`${import.meta.env.BASE_URL}${imagen.replace(/^\//, '')}`} alt={imagen_titulo} class="biografia-img" />
+            <img src={`${asset(imagen)}`} alt={imagen_titulo} class="biografia-img" />
             {imagen_titulo && (
               <p class="biografia-img-titulo">{imagen_titulo}</p>
             )}
@@ -49,7 +50,7 @@ const parrafos = body.split("\n\n").filter((p) => p.trim() !== "");
     {
       imagen && imagen_posicion === "centro" && (
         <div class="biografia-imagen-centro">
-          <img src={`${import.meta.env.BASE_URL}${imagen.replace(/^\//, '')}`} alt={imagen_titulo} class="biografia-img" />
+          <img src={`${asset(imagen)}`} alt={imagen_titulo} class="biografia-img" />
           {imagen_titulo && <p class="biografia-img-titulo">{imagen_titulo}</p>}
         </div>
       )
