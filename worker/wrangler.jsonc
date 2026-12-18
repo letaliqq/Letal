@@ -4,10 +4,10 @@
   "main": "src/index.ts",
   "compatibility_date": "2025-10-01",
 
-  // Cuando el dominio ya esté en Cloudflare, quita los // de las 3 líneas siguientes para servir el panel en admin.letaliqq.com:
-  // "routes": [
-  //   { "pattern": "admin.letaliqq.com", "custom_domain": true }
-  // ],
+  // Panel servido en admin.letaliqq.com
+  "routes": [
+    { "pattern": "admin.letaliqq.com", "custom_domain": true }
+  ],
 
   // Panel de administración (carpeta ./admin). Las rutas /api/* pasan primero por el Worker.
   "assets": {
@@ -22,7 +22,7 @@
     {
       "binding": "DB",
       "database_name": "letal-db",
-      "database_id": "REEMPLAZAR_CON_EL_ID_DE_D1"
+      "database_id": "6d37180f-4abd-491a-ace5-fc542af3e85b"
     }
   ],
 
@@ -36,11 +36,11 @@
 
   "vars": {
     // Correos que pueden administrar la web, separados por coma.
-    "OWNER_EMAILS": "correo-del-dueno@gmail.com",
+    "OWNER_EMAILS": "letalmetaliqq@gmail.com,malamos.git@gmail.com",
 
     // Cloudflare Access: dominio de tu equipo (ej. letal.cloudflareaccess.com) y el AUD de la aplicación.
-    "ACCESS_TEAM_DOMAIN": "REEMPLAZAR.cloudflareaccess.com",
-    "ACCESS_AUD": "REEMPLAZAR_CON_EL_AUD",
+    "ACCESS_TEAM_DOMAIN": "tiny-art-cc95.cloudflareaccess.com",
+    "ACCESS_AUD": "0b7ee24ec026ca80da01f200975b5a4d5614fcddec9459d36f0f47e8d3277b9c",
 
     // URL pública del bucket R2 (dominio propio, o la dirección r2.dev mientras desarrollas).
     "MEDIA_BASE_URL": "https://media.letaliqq.com",
