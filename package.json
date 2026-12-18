@@ -1,5 +1,5 @@
 {
-  "name": "nikola-tesla",
+  "name": "letal",
   "type": "module",
   "version": "0.0.1",
   "scripts": {
@@ -9,21 +9,10 @@
     "astro": "astro"
   },
   "dependencies": {
-    "@astrojs/vercel": "^8.1.4",
-    "@paper-design/shaders-react": "^0.0.29",
     "@tailwindcss/vite": "^4.1.4",
-    "@types/react": "^19.1.2",
-    "@types/react-dom": "^19.1.2",
     "astro": "^5.17.3",
     "astro-loading-indicator": "^0.7.0",
-    "clsx": "^2.1.1",
-    "decap-cms": "^3.10.0",
-    "decap-cms-app": "^3.10.0",
-    "motion": "^12.9.2",
     "sharp": "^0.34.1",
     "tailwindcss": "^4.1.4"
-  },
-  "devDependencies": {
-    "@tailwindcss/typography": "^0.5.16"
   }
 }
