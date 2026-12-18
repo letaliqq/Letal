@@ -1,0 +1,59 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "letal-admin",
+  "main": "src/index.ts",
+  "compatibility_date": "2025-10-01",
+
+  // Panel servido en admin.letaliqq.com
+  "routes": [
+    { "pattern": "admin.letaliqq.com", "custom_domain": true }
+  ],
+
+  // Panel de administración (carpeta ./admin). Las rutas /api/* pasan primero por el Worker.
+  "assets": {
+    "directory": "./admin",
+    "binding": "ASSETS",
+    "run_worker_first": ["/api/*"]
+  },
+
+  // Base de datos con el contenido de la web.
+  // Reemplaza database_id con el que te entrega: npx wrangler d1 create letal-db
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "letal-db",
+      "database_id": "6d37180f-4abd-491a-ace5-fc542af3e85b"
+    }
+  ],
+
+  // Bucket para fotos y videos de fondo.
+  "r2_buckets": [
+    {
+      "binding": "MEDIA",
+      "bucket_name": "letal-media"
+    }
+  ],
+
+  "vars": {
+    // Correos que pueden administrar la web, separados por coma.
+    "OWNER_EMAILS": "letalmetaliqq@gmail.com,malamos.git@gmail.com",
+
+    // Cloudflare Access: dominio de tu equipo (ej. letal.cloudflareaccess.com) y el AUD de la aplicación.
+    "ACCESS_TEAM_DOMAIN": "tiny-art-cc95.cloudflareaccess.com",
+    "ACCESS_AUD": "0b7ee24ec026ca80da01f200975b5a4d5614fcddec9459d36f0f47e8d3277b9c",
+
+    // URL pública del bucket R2 (dominio propio, o la dirección r2.dev mientras desarrollas).
+    "MEDIA_BASE_URL": "https://media.letaliqq.com",
+
+    // Dirección pública de la web (para mostrar las vistas previas de imágenes antiguas en el panel).
+    "SITE_URL": "https://letaliqq.com",
+
+    // Repositorio y workflow que reconstruye la web al publicar.
+    "GITHUB_REPO": "letaliqq/Letal",
+    "GITHUB_WORKFLOW": "deploy.yml",
+    "GITHUB_REF": "master"
+  }
+
+  // Secreto (se guarda con: npx wrangler secret put GITHUB_TOKEN):
+  //   GITHUB_TOKEN -> token de GitHub con permiso "Actions: Read and write" solo para este repositorio.
+}

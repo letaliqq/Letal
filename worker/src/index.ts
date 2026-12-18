@@ -1,0 +1,471 @@
+/**
+ * Worker de administración de LETAL.
+ *
+ * - Sirve el panel (/) desde la carpeta ./admin (binding ASSETS).
+ * - API pública de solo lectura:      GET  /api/public/content
+ * - API privada (Cloudflare Access):  /api/admin/*
+ *     GET    /api/admin/me
+ *     GET    /api/admin/content
+ *     PUT    /api/admin/content/:key
+ *     POST   /api/admin/upload?kind=image|video
+ *     GET    /api/admin/media?kind=image|video&cursor=
+ *     DELETE /api/admin/media?key=
+ *     POST   /api/admin/publish
+ *     GET    /api/admin/status
+ */
+
+export interface Env {
+  DB: D1Database;
+  MEDIA: R2Bucket;
+  ASSETS: Fetcher;
+
+  OWNER_EMAILS: string;
+  ACCESS_TEAM_DOMAIN: string;
+  ACCESS_AUD: string;
+  MEDIA_BASE_URL: string;
+  SITE_URL: string;
+  GITHUB_REPO: string;
+  GITHUB_WORKFLOW: string;
+  GITHUB_REF: string;
+
+  // Secretos
+  GITHUB_TOKEN?: string;
+
+  // Solo para desarrollo local (.dev.vars)
+  DEV_BYPASS?: string;
+  DEV_EMAIL?: string;
+}
+
+const SECTION_TYPES = ["galeria", "discografia", "eventos", "biografia", "contacto"] as const;
+const ALLOWED_KEYS = new Set<string>(["hero", ...SECTION_TYPES.map((t) => `section:${t}`)]);
+
+const MAX_CONTENT_BYTES = 300_000;
+const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
+const MAX_VIDEO_BYTES = 25 * 1024 * 1024;
+const PUBLISH_COOLDOWN_SECONDS = 30;
+
+// Campos que contienen direcciones: solo se aceptan http(s)://, rutas que empiezan con / o vacío.
+const URL_FIELDS = new Set([
+  "image", "cover", "flyer", "link", "src", "imagen", "backgroundImage", "videoSrc",
+  "primaryButtonLink", "secondaryButtonLink", "spotify", "youtube", "apple", "deezer",
+]);
+
+class HttpError extends Error {
+  constructor(public status: number, message: string) {
+    super(message);
+  }
+}
+
+export default {
+  async fetch(request: Request, env: Env): Promise<Response> {
+    try {
+      const url = new URL(request.url);
+      const path = url.pathname;
+
+      if (path === "/api/public/content" && request.method === "GET") {
+        return await publicContent(env);
+      }
+
+      if (path.startsWith("/api/admin/")) {
+        const user = await requireOwner(request, env);
+        // Defensa CSRF: toda petición que modifica datos debe llevar esta cabecera personalizada.
+        if (request.method !== "GET" && request.headers.get("X-Admin") !== "1") {
+          throw new HttpError(403, "Petición no permitida.");
+        }
+        return await adminRoutes(request, env, url, user);
+      }
+
+      if (path.startsWith("/api/")) {
+        throw new HttpError(404, "No encontrado.");
+      }
+
+      // Cualquier otra ruta la atiende el panel estático.
+      return env.ASSETS.fetch(request);
+    } catch (err) {
+      if (err instanceof HttpError) return json({ error: err.message }, err.status);
+      console.error(err);
+      return json({ error: "Error interno del servidor." }, 500);
+    }
+  },
+};
+
+/* ------------------------------------------------------------------ */
+/* Rutas                                                               */
+/* ------------------------------------------------------------------ */
+
+async function adminRoutes(request: Request, env: Env, url: URL, user: string): Promise<Response> {
+  const path = url.pathname;
+  const method = request.method;
+
+  if (path === "/api/admin/me" && method === "GET") {
+    return json({ email: user, mediaBaseUrl: env.MEDIA_BASE_URL, siteUrl: env.SITE_URL });
+  }
+
+  if (path === "/api/admin/content" && method === "GET") {
+    return json(await loadContent(env, true));
+  }
+
+  const contentMatch = path.match(/^\/api\/admin\/content\/(.+)$/);
+  if (contentMatch && method === "PUT") {
+    const key = decodeURIComponent(contentMatch[1]);
+    if (!ALLOWED_KEYS.has(key)) throw new HttpError(400, "Clave de contenido no válida.");
+
+    const text = await request.text();
+    if (text.length > MAX_CONTENT_BYTES) throw new HttpError(413, "El contenido es demasiado grande.");
+
+    let data: unknown;
+    try {
+      data = JSON.parse(text);
+    } catch {
+      throw new HttpError(400, "JSON no válido.");
+    }
+    if (!isPlainObject(data)) throw new HttpError(400, "El contenido debe ser un objeto.");
+    validateUrls(data);
+
+    if (key.startsWith("section:")) {
+      const type = key.slice("section:".length);
+      if (data.section_type !== type) throw new HttpError(400, "El tipo de sección no coincide.");
+    }
+
+    await env.DB.prepare(
+      `INSERT INTO content (key, value, updated_at, updated_by)
+       VALUES (?1, ?2, datetime('now'), ?3)
+       ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at, updated_by = excluded.updated_by`,
+    )
+      .bind(key, JSON.stringify(data), user)
+      .run();
+
+    return json({ ok: true });
+  }
+
+  if (path === "/api/admin/upload" && method === "POST") {
+    return await upload(request, env, url);
+  }
+
+  if (path === "/api/admin/media" && method === "GET") {
+    return await listMedia(env, url);
+  }
+
+  if (path === "/api/admin/media" && method === "DELETE") {
+    const key = url.searchParams.get("key") ?? "";
+    if (!/^(images|videos)\/[A-Za-z0-9._\/-]+$/.test(key) || key.includes("..")) {
+      throw new HttpError(400, "Archivo no válido.");
+    }
+    await env.MEDIA.delete(key);
+    return json({ ok: true });
+  }
+
+  if (path === "/api/admin/publish" && method === "POST") {
+    return await publish(env);
+  }
+
+  if (path === "/api/admin/status" && method === "GET") {
+    return await publishStatus(env);
+  }
+
+  throw new HttpError(404, "No encontrado.");
+}
+
+/* ------------------------------------------------------------------ */
+/* Contenido                                                           */
+/* ------------------------------------------------------------------ */
+
+async function loadContent(env: Env, withMeta = false) {
+  const { results } = await env.DB.prepare("SELECT key, value, updated_at FROM content").all<{
+    key: string;
+    value: string;
+    updated_at: string;
+  }>();
+
+  let hero: unknown = {};
+  const sections: Record<string, unknown>[] = [];
+  let lastUpdate = "";
+
+  for (const row of results ?? []) {
+    let value: unknown;
+    try {
+      value = JSON.parse(row.value);
+    } catch {
+      continue;
+    }
+    if (row.updated_at > lastUpdate) lastUpdate = row.updated_at;
+    if (row.key === "hero") hero = value;
+    else if (row.key.startsWith("section:") && isPlainObject(value)) sections.push(value);
+  }
+
+  sections.sort((a, b) => Number(a.order ?? 999) - Number(b.order ?? 999));
+
+  return withMeta ? { hero, sections, updatedAt: lastUpdate } : { hero, sections };
+}
+
+async function publicContent(env: Env): Promise<Response> {
+  const data = await loadContent(env);
+  return json(data, 200, { "Cache-Control": "public, max-age=30" });
+}
+
+function isPlainObject(v: unknown): v is Record<string, unknown> {
+  return typeof v === "object" && v !== null && !Array.isArray(v);
+}
+
+function validateUrls(node: unknown, depth = 0): void {
+  if (depth > 8) throw new HttpError(400, "Contenido demasiado anidado.");
+  if (Array.isArray(node)) {
+    for (const item of node) validateUrls(item, depth + 1);
+    return;
+  }
+  if (!isPlainObject(node)) return;
+  for (const [k, v] of Object.entries(node)) {
+    if (typeof v === "string" && URL_FIELDS.has(k)) {
+      const s = v.trim();
+      const ok = s === "" || /^https?:\/\//i.test(s) || (s.startsWith("/") && !s.startsWith("//")) || s.startsWith("#");
+      if (!ok) throw new HttpError(400, `La dirección del campo "${k}" no es válida.`);
+    } else if (typeof v === "object" && v !== null) {
+      validateUrls(v, depth + 1);
+    }
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Archivos (R2)                                                       */
+/* ------------------------------------------------------------------ */
+
+const MIME_TO_EXT: Record<string, { ext: string; kind: "image" | "video" }> = {
+  "image/jpeg": { ext: "jpg", kind: "image" },
+  "image/png": { ext: "png", kind: "image" },
+  "image/webp": { ext: "webp", kind: "image" },
+  "image/avif": { ext: "avif", kind: "image" },
+  "video/mp4": { ext: "mp4", kind: "video" },
+  "video/webm": { ext: "webm", kind: "video" },
+};
+
+function sniffMatches(mime: string, b: Uint8Array): boolean {
+  const ascii = (from: number, len: number) => String.fromCharCode(...b.slice(from, from + len));
+  switch (mime) {
+    case "image/jpeg":
+      return b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff;
+    case "image/png":
+      return b[0] === 0x89 && ascii(1, 3) === "PNG";
+    case "image/webp":
+      return ascii(0, 4) === "RIFF" && ascii(8, 4) === "WEBP";
+    case "image/avif":
+    case "video/mp4":
+      return ascii(4, 4) === "ftyp";
+    case "video/webm":
+      return b[0] === 0x1a && b[1] === 0x45 && b[2] === 0xdf && b[3] === 0xa3;
+    default:
+      return false;
+  }
+}
+
+async function upload(request: Request, env: Env, url: URL): Promise<Response> {
+  const kind = url.searchParams.get("kind");
+  if (kind !== "image" && kind !== "video") throw new HttpError(400, "Tipo de archivo no válido.");
+
+  const mime = (request.headers.get("Content-Type") ?? "").split(";")[0].trim().toLowerCase();
+  const info = MIME_TO_EXT[mime];
+  if (!info || info.kind !== kind) {
+    throw new HttpError(415, "Formato no permitido. Usa JPG, PNG, WebP o AVIF para fotos, y MP4 o WebM para videos.");
+  }
+
+  const limit = kind === "image" ? MAX_IMAGE_BYTES : MAX_VIDEO_BYTES;
+  const declared = Number(request.headers.get("Content-Length") ?? "0");
+  if (declared > limit) throw new HttpError(413, `El archivo supera el máximo de ${Math.round(limit / 1048576)} MB.`);
+
+  const body = await request.arrayBuffer();
+  if (body.byteLength === 0) throw new HttpError(400, "El archivo está vacío.");
+  if (body.byteLength > limit) throw new HttpError(413, `El archivo supera el máximo de ${Math.round(limit / 1048576)} MB.`);
+  if (!sniffMatches(mime, new Uint8Array(body, 0, Math.min(16, body.byteLength)))) {
+    throw new HttpError(415, "El contenido del archivo no coincide con su formato.");
+  }
+
+  const year = new Date().getUTCFullYear();
+  const key = `${kind}s/${year}/${crypto.randomUUID()}.${info.ext}`;
+
+  await env.MEDIA.put(key, body, {
+    httpMetadata: { contentType: mime, cacheControl: "public, max-age=31536000, immutable" },
+  });
+
+  return json({ ok: true, key, url: mediaUrl(env, key), size: body.byteLength });
+}
+
+async function listMedia(env: Env, url: URL): Promise<Response> {
+  const kind = url.searchParams.get("kind");
+  const prefix = kind === "video" ? "videos/" : kind === "image" ? "images/" : "";
+  const cursor = url.searchParams.get("cursor") ?? undefined;
+
+  const listed = await env.MEDIA.list({ prefix, limit: 100, cursor });
+  const items = listed.objects
+    .map((o) => ({ key: o.key, url: mediaUrl(env, o.key), size: o.size, uploaded: o.uploaded.toISOString() }))
+    .sort((a, b) => b.uploaded.localeCompare(a.uploaded));
+
+  return json({ items, cursor: listed.truncated ? listed.cursor : null });
+}
+
+function mediaUrl(env: Env, key: string): string {
+  return `${env.MEDIA_BASE_URL.replace(/\/$/, "")}/${key}`;
+}
+
+/* ------------------------------------------------------------------ */
+/* Publicar (reconstruir la web en GitHub)                             */
+/* ------------------------------------------------------------------ */
+
+function githubHeaders(env: Env): Record<string, string> {
+  return {
+    Authorization: `Bearer ${env.GITHUB_TOKEN}`,
+    Accept: "application/vnd.github+json",
+    "X-GitHub-Api-Version": "2022-11-28",
+    "User-Agent": "letal-admin-worker",
+  };
+}
+
+async function publish(env: Env): Promise<Response> {
+  if (!env.GITHUB_TOKEN) {
+    throw new HttpError(503, "Falta configurar la conexión con GitHub (GITHUB_TOKEN).");
+  }
+
+  const last = await env.DB.prepare("SELECT value FROM meta WHERE key = 'last_publish'").first<{ value: string }>();
+  if (last) {
+    const elapsed = (Date.now() - Number(last.value)) / 1000;
+    if (elapsed < PUBLISH_COOLDOWN_SECONDS) {
+      throw new HttpError(429, "Ya se está publicando. Espera unos segundos e inténtalo de nuevo.");
+    }
+  }
+
+  const res = await fetch(
+    `https://api.github.com/repos/${env.GITHUB_REPO}/actions/workflows/${env.GITHUB_WORKFLOW}/dispatches`,
+    {
+      method: "POST",
+      headers: { ...githubHeaders(env), "Content-Type": "application/json" },
+      body: JSON.stringify({ ref: env.GITHUB_REF }),
+    },
+  );
+
+  if (res.status !== 204) {
+    console.error("GitHub dispatch falló", res.status, await res.text());
+    throw new HttpError(502, "No se pudo iniciar la publicación en GitHub.");
+  }
+
+  await env.DB.prepare(
+    "INSERT INTO meta (key, value) VALUES ('last_publish', ?1) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+  )
+    .bind(String(Date.now()))
+    .run();
+
+  return json({ ok: true });
+}
+
+async function publishStatus(env: Env): Promise<Response> {
+  if (!env.GITHUB_TOKEN) return json({ configured: false });
+
+  const res = await fetch(
+    `https://api.github.com/repos/${env.GITHUB_REPO}/actions/workflows/${env.GITHUB_WORKFLOW}/runs?per_page=1`,
+    { headers: githubHeaders(env) },
+  );
+  if (!res.ok) return json({ configured: true, error: true });
+
+  const data = (await res.json()) as {
+    workflow_runs?: { status: string; conclusion: string | null; created_at: string; updated_at: string }[];
+  };
+  const run = data.workflow_runs?.[0];
+  if (!run) return json({ configured: true, run: null });
+
+  return json({
+    configured: true,
+    run: {
+      status: run.status, // queued | in_progress | completed
+      conclusion: run.conclusion, // success | failure | cancelled | null
+      createdAt: run.created_at,
+      updatedAt: run.updated_at,
+    },
+  });
+}
+
+/* ------------------------------------------------------------------ */
+/* Autenticación con Cloudflare Access                                  */
+/* ------------------------------------------------------------------ */
+
+type Jwk = JsonWebKey & { kid?: string };
+let jwksCache: { at: number; keys: Jwk[] } | null = null;
+
+async function getAccessKeys(env: Env, force = false): Promise<Jwk[]> {
+  if (!force && jwksCache && Date.now() - jwksCache.at < 3600_000) return jwksCache.keys;
+  let res: Response;
+  try {
+    res = await fetch(`https://${env.ACCESS_TEAM_DOMAIN}/cdn-cgi/access/certs`);
+  } catch {
+    throw new HttpError(503, "No se pudo contactar a Cloudflare Access.");
+  }
+  if (!res.ok) throw new HttpError(503, "No se pudieron obtener las claves de Cloudflare Access.");
+  const data = (await res.json()) as { keys: Jwk[] };
+  jwksCache = { at: Date.now(), keys: data.keys };
+  return data.keys;
+}
+
+function b64urlToBytes(s: string): Uint8Array {
+  const pad = "=".repeat((4 - (s.length % 4)) % 4);
+  const bin = atob(s.replace(/-/g, "+").replace(/_/g, "/") + pad);
+  return Uint8Array.from(bin, (c) => c.charCodeAt(0));
+}
+
+async function requireOwner(request: Request, env: Env): Promise<string> {
+  // Solo para desarrollo local con `wrangler dev` y un archivo .dev.vars.
+  if (env.DEV_BYPASS === "true") return env.DEV_EMAIL || "dev@localhost";
+
+  const token = request.headers.get("Cf-Access-Jwt-Assertion");
+  if (!token) throw new HttpError(401, "Inicia sesión para continuar.");
+
+  const parts = token.split(".");
+  if (parts.length !== 3) throw new HttpError(401, "Sesión no válida.");
+
+  type Payload = { aud?: string[] | string; iss?: string; exp?: number; nbf?: number; email?: string };
+  let header: { kid?: string; alg?: string };
+  let payload: Payload;
+  let signature: Uint8Array;
+  try {
+    header = JSON.parse(new TextDecoder().decode(b64urlToBytes(parts[0])));
+    payload = JSON.parse(new TextDecoder().decode(b64urlToBytes(parts[1])));
+    signature = b64urlToBytes(parts[2]);
+  } catch {
+    throw new HttpError(401, "Sesión no válida.");
+  }
+  if (!header || !payload || header.alg !== "RS256") throw new HttpError(401, "Sesión no válida.");
+
+  let keys = await getAccessKeys(env);
+  let jwk = keys.find((k) => k.kid === header.kid);
+  if (!jwk) {
+    keys = await getAccessKeys(env, true);
+    jwk = keys.find((k) => k.kid === header.kid);
+  }
+  if (!jwk) throw new HttpError(401, "Sesión no válida.");
+
+  const key = await crypto.subtle.importKey("jwk", jwk, { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" }, false, ["verify"]);
+  const valid = await crypto.subtle.verify(
+    "RSASSA-PKCS1-v1_5",
+    key,
+    signature,
+    new TextEncoder().encode(`${parts[0]}.${parts[1]}`),
+  );
+  if (!valid) throw new HttpError(401, "Sesión no válida.");
+
+  const now = Math.floor(Date.now() / 1000);
+  const aud = Array.isArray(payload.aud) ? payload.aud : payload.aud ? [payload.aud] : [];
+  if (!payload.exp || payload.exp < now) throw new HttpError(401, "La sesión expiró. Vuelve a entrar.");
+  if (payload.nbf && payload.nbf > now + 60) throw new HttpError(401, "Sesión no válida.");
+  if (!aud.includes(env.ACCESS_AUD)) throw new HttpError(401, "Sesión no válida.");
+  if (payload.iss !== `https://${env.ACCESS_TEAM_DOMAIN}`) throw new HttpError(401, "Sesión no válida.");
+
+  const email = (payload.email ?? "").toLowerCase();
+  const allowed = env.OWNER_EMAILS.split(",").map((e) => e.trim().toLowerCase()).filter(Boolean);
+  if (!email || !allowed.includes(email)) throw new HttpError(403, "Esta cuenta no tiene permiso para administrar la web.");
+
+  return email;
+}
+
+/* ------------------------------------------------------------------ */
+
+function json(data: unknown, status = 200, extra: Record<string, string> = {}): Response {
+  return new Response(JSON.stringify(data), {
+    status,
+    headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", ...extra },
+  });
+}

@@ -1,4 +1,5 @@
 ---
+import { asset } from "../../lib/utils";
 // src/components/secciones/Galeria.astro
 import "../../styles/galeria.css";
 
@@ -53,14 +54,14 @@ const totalPages = Math.ceil(images.length / ITEMS_PER_PAGE);
           class="gallery-item"
           data-category={img.category || "otras"}
           data-index={index}
-          data-image={`${import.meta.env.BASE_URL}${img.image.replace(/^\//, '')}`}
+          data-image={`${asset(img.image)}`}
           data-title={img.title || `GALERÍA ${index + 1}`}
           style="display: none;"
         >
           <div class="gallery-card">
             <div
               class="gallery-image"
-              style={`background-image: url('${import.meta.env.BASE_URL}${img.image.replace(/^\//, '')}');`}
+              style={`background-image: url('${asset(img.image)}');`}
             >
               <div class="gallery-overlay">
                 <div class="gallery-info">

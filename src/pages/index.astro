@@ -1,4 +1,5 @@
 ---
+import { asset } from "../lib/utils";
 import RootLayout from "../layouts/RootLayout.astro";
 import Header from "../components/header.astro";
 import Hero from "../components/hero.astro";
@@ -13,8 +14,10 @@ import Contacto from "../components/secciones/contacto.astro";
 // Importa los estilos
 import "../styles/secciones.css";
 
-// Importa datos del CMS
-import heroData from "../content/hero.json";
+// Contenido del sitio (generado desde la base de datos del panel antes de compilar)
+import siteData from "../content/site.json";
+
+const heroData = siteData.hero;
 
 // Define los tipos para discos con plataformas
 type Disco = {
@@ -61,43 +64,40 @@ type Seccion = {
   };
 };
 
-// Obtiene todas las secciones del CMS
-const secciones = await Astro.glob("../content/secciones/*.{md,json}");
+// Hoy en formato YYYY-MM-DD, para mostrar primero los eventos que aún no pasan
+const hoy = new Date().toISOString().slice(0, 10);
+
+function ordenarEventos(eventos: any[] = []) {
+  const futuros = eventos
+    .filter((e) => !e.fecha_iso || e.fecha_iso >= hoy)
+    .sort((a, b) => (a.fecha_iso || "9999").localeCompare(b.fecha_iso || "9999"));
+  const pasados = eventos
+    .filter((e) => e.fecha_iso && e.fecha_iso < hoy)
+    .sort((a, b) => b.fecha_iso.localeCompare(a.fecha_iso));
+  return [...futuros, ...pasados];
+}
 
 // Procesa y ordena las secciones
-const sections: Seccion[] = secciones
-  .map((seccion) => ({
-    id: seccion.frontmatter?.section_type || seccion.section_type,
+const sections: Seccion[] = (siteData.sections as any[])
+  .filter((s) => s.visible !== false)
+  .map((s) => ({
+    id: s.section_type,
     data: {
-      title: seccion.frontmatter?.title || seccion.title,
-      section_type: seccion.frontmatter?.section_type || seccion.section_type,
-      images: seccion.frontmatter?.images || seccion.images || [],
-      discos: seccion.frontmatter?.discos || seccion.discos || [],
-      eventos: seccion.frontmatter?.eventos || seccion.eventos || [],
-      body: seccion.frontmatter?.body || seccion.body || "",
-
-      // IMPORTANTE: Corregir la extracción de los campos de imagen
-      imagen: seccion.frontmatter?.imagen || seccion.imagen,
-      imagen_titulo:
-        seccion.frontmatter?.imagen_titulo || seccion.imagen_titulo,
-      imagen_posicion:
-        seccion.frontmatter?.imagen_posicion ||
-        seccion.imagen_posicion ||
-        "centro",
-
-      // ... resto de campos
-      contacto: seccion.frontmatter?.contacto || seccion.contacto || [],
-      contacto_directo:
-        seccion.frontmatter?.contacto_directo || seccion.contacto_directo || [],
-      order: seccion.frontmatter?.order || seccion.order || 999,
-      backgroundType:
-        seccion.frontmatter?.background?.type || seccion.background?.type,
-      backgroundSrc:
-        seccion.frontmatter?.background?.src || seccion.background?.src,
-      backgroundOpacity:
-        seccion.frontmatter?.background?.opacity ||
-        seccion.background?.opacity ||
-        0.4,
+      title: s.title,
+      section_type: s.section_type,
+      images: s.images || [],
+      discos: s.discos || [],
+      eventos: ordenarEventos(s.eventos),
+      body: s.body || "",
+      imagen: s.imagen,
+      imagen_titulo: s.imagen_titulo,
+      imagen_posicion: s.imagen_posicion || "centro",
+      contacto: s.contacto || [],
+      contacto_directo: s.contacto_directo || [],
+      order: s.order ?? 999,
+      backgroundType: s.background?.type,
+      backgroundSrc: s.background?.src,
+      backgroundOpacity: s.background?.opacity ?? 0.4,
     },
   }))
   .sort((a, b) => a.data.order - b.data.order);
@@ -140,13 +140,13 @@ const sections: Seccion[] = secciones
                   data-speed="0.4"
                   style={`opacity: ${sec.data.backgroundOpacity}; object-fit: cover;`}
                 >
-                  <source src={`${import.meta.env.BASE_URL}${sec.data.backgroundSrc.replace(/^\//, '')}`} type="video/mp4" />
+                  <source src={`${asset(sec.data.backgroundSrc)}`} type="video/mp4" />
                 </video>
               ) : (
                 <div
                   class="parallax-media"
                   data-speed="0.5"
-                  style={`background-image: url('${import.meta.env.BASE_URL}${sec.data.backgroundSrc.replace(/^\//, '')}'); opacity: ${sec.data.backgroundOpacity};`}
+                  style={`background-image: url('${asset(sec.data.backgroundSrc)}'); opacity: ${sec.data.backgroundOpacity};`}
                 />
               )}
               <div class="absolute inset-0 bg-gradient-to-b from-black/60 via-black/30 to-black/80 z-1" />
