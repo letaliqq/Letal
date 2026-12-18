@@ -163,6 +163,43 @@
     html .ev-chevron {
       transition: transform 0.45s cubic-bezier(0.22, 1, 0.36, 1) !important;
     }
+
+    /* Teléfonos: animaciones más simples y cortas (solo transparencia, sin movimiento ni capas extra) */
+    @media (max-width: 767px), (hover: none) {
+      html .reveal {
+        transform: none !important;
+        transition: opacity 0.5s ease var(--reveal-delay, 0ms) !important;
+      }
+      html .reveal-title,
+      html .reveal-title.reveal-in {
+        transform: none !important;
+      }
+      @keyframes motion-gal-in {
+        from {
+          opacity: 0;
+        }
+      }
+      html .motion-gal-in {
+        animation-duration: 0.4s;
+      }
+      @keyframes motion-img-swap {
+        from {
+          opacity: 0;
+        }
+      }
+      html .motion-img-swap {
+        animation-duration: 0.3s;
+      }
+      html dialog.disc-dialog,
+      html dialog.disc-dialog[open] {
+        transform: none;
+      }
+      @starting-style {
+        html dialog.disc-dialog[open] {
+          transform: none;
+        }
+      }
+    }
   }
 </style>
 
@@ -176,6 +213,8 @@
     if (reduce) return;
 
     const vh = () => window.innerHeight;
+    // Teléfonos y pantallas táctiles: versión liviana de los efectos
+    const liviano = window.matchMedia("(max-width: 767px), (hover: none)").matches;
 
     /* ---------- 4. Aparición al hacer scroll ---------- */
     const SELECTORS = [
@@ -190,7 +229,9 @@
       ".bio-fig",
       ".bio-texto",
     ];
-    const els = Array.from(document.querySelectorAll<HTMLElement>(SELECTORS.join(",")));
+    // En teléfonos las fotos de la galería (pueden ser decenas) no se animan de a una
+    const lista = liviano ? SELECTORS.filter((s) => s !== ".gal-open") : SELECTORS;
+    const els = Array.from(document.querySelectorAll<HTMLElement>(lista.join(",")));
     const io = new IntersectionObserver(
       (entries) => {
         entries.forEach((entry) => {
@@ -219,7 +260,7 @@
       const parent = el.parentElement as Element;
       const idx = seen.get(parent) ?? 0;
       seen.set(parent, idx + 1);
-      el.style.setProperty("--reveal-delay", `${Math.min(idx, 6) * 90}ms`);
+      el.style.setProperty("--reveal-delay", `${liviano ? Math.min(idx, 3) * 60 : Math.min(idx, 6) * 90}ms`);
       el.classList.add("reveal");
       if (el.matches(".section-header")) el.classList.add("reveal-title");
       io.observe(el);
@@ -229,6 +270,7 @@
     document.querySelectorAll<HTMLDetailsElement>("details.ev-past").forEach((d) => {
       if (d.dataset.motion) return;
       d.dataset.motion = "1";
+      if (liviano) return; // en teléfonos abre y cierra directo (animar la altura obliga a recalcular toda la página)
       const summary = d.querySelector("summary") as HTMLElement;
       let anim: Animation | null = null;
       summary.addEventListener("click", (e) => {
@@ -272,7 +314,7 @@
           if (now && before === false) toAnimate.push(el);
         });
         toAnimate.forEach((el, i) => {
-          el.style.setProperty("--motion-i", `${Math.min(i, 12) * 45}ms`);
+          el.style.setProperty("--motion-i", `${liviano ? Math.min(i, 6) * 30 : Math.min(i, 12) * 45}ms`);
           el.classList.remove("motion-gal-in");
           void el.offsetWidth; // reinicia la animación
           el.classList.add("motion-gal-in");
@@ -304,23 +346,20 @@
       speed: parseFloat(media.dataset.speed || "0.4"),
     }));
 
-    // En teléfonos el fondo no se mueve al hacer scroll: el video ya consume bastante
-    const liviano = window.matchMedia("(max-width: 767px), (hover: none)").matches;
-
     let ticking = false;
     const update = () => {
       ticking = false;
       const y = window.scrollY;
       const h = vh();
 
+      if (liviano) return; // en teléfonos la portada no se desvanece ni se mueve al hacer scroll
       if (hero && heroContent && y < hero.offsetHeight * 1.1) {
         const p = Math.min(1, Math.max(0, y / (hero.offsetHeight * 0.75)));
         heroContent.style.opacity = String(1 - p);
         heroContent.style.translate = `0 ${(-p * 40).toFixed(1)}px`;
-        if (heroBg && !liviano) heroBg.style.translate = `0 ${(y * 0.22).toFixed(1)}px`;
+        if (heroBg) heroBg.style.translate = `0 ${(y * 0.22).toFixed(1)}px`;
       }
 
-      if (liviano) return;
       parallax.forEach(({ media, section, speed }) => {
         const r = section.getBoundingClientRect();
         if (r.bottom < -100 || r.top > h + 100) return;
