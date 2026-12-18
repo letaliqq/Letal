@@ -1,0 +1,113 @@
+---
+// Cursor personalizado en los bordes de la ventana.
+// Chrome ignora los cursores de más de 32 px cuando la imagen se saldría de la ventana
+// (p. ej. sobre los botones de redes, pegados al borde derecho). Ahí dibujamos el mismo
+// cursor con un elemento que sigue al mouse. En el resto de la página se usa el cursor CSS normal.
+---
+
+<script>
+  function initCursorEdge() {
+    const w = window as any;
+    if (w.__cursorEdge) return;
+    if (!window.matchMedia("(hover: hover) and (pointer: fine)").matches) return;
+    w.__cursorEdge = true;
+
+    // Tamaño de la imagen del cursor (public/cursors/cursor-*.png) y punto de clic.
+    const CW = 59;
+    const CH = 76;
+    const HX = 2;
+    const HY = 2;
+    const SAFE = 8; // margen de seguridad
+
+    const INTERACTIVE =
+      'a, button, summary, label[for], select, [role="button"], input[type="range"], input[type="checkbox"], .ev-zoom, .gal-open, .bio-zoom';
+    const TEXT = 'input:not([type="range"]):not([type="checkbox"]), textarea';
+
+    const el = document.createElement("div");
+    el.setAttribute("aria-hidden", "true");
+    el.setAttribute("popover", "manual");
+    el.className = "cursor-edge";
+    document.body.appendChild(el);
+
+    const style = document.createElement("style");
+    style.textContent = `
+      .cursor-edge {
+        position: fixed; inset: auto; left: 0; top: 0; margin: 0; padding: 0; border: 0;
+        width: ${CW}px; height: ${CH}px; background: none; overflow: visible;
+        pointer-events: none; z-index: 2147483647; display: none;
+        background-repeat: no-repeat; background-size: ${CW}px ${CH}px;
+        background-image: image-set(url("/cursors/cursor-default.png") 1x, url("/cursors/cursor-default@2x.png") 1.66x);
+        will-change: transform;
+      }
+      .cursor-edge.on { display: block; }
+      .cursor-edge.hover {
+        background-image: image-set(url("/cursors/cursor-hover.png") 1x, url("/cursors/cursor-hover@2x.png") 1.66x);
+      }
+      html.cursor-edge-on, html.cursor-edge-on * { cursor: none !important; }
+    `;
+    document.head.appendChild(style);
+
+    // Precarga para que no parpadee al cambiar de imagen
+    ["cursor-default.png", "cursor-hover.png"].forEach((f) => {
+      const i = new Image();
+      i.src = "/cursors/" + f;
+    });
+
+    let active = false;
+    let x = 0;
+    let y = 0;
+    let raf = 0;
+    let target: Element | null = null;
+
+    const top = () => {
+      // Pone el cursor por encima de todo (incluidos los <dialog> abiertos)
+      try {
+        (el as any).hidePopover?.();
+        (el as any).showPopover?.();
+      } catch (_) {}
+    };
+
+    const setActive = (on: boolean) => {
+      if (on === active) return;
+      active = on;
+      document.documentElement.classList.toggle("cursor-edge-on", on);
+      el.classList.toggle("on", on);
+      if (on) top();
+      else {
+        try {
+          (el as any).hidePopover?.();
+        } catch (_) {}
+      }
+    };
+
+    const frame = () => {
+      raf = 0;
+      el.style.transform = `translate(${x - HX}px, ${y - HY}px)`;
+      el.classList.toggle("hover", !!(target && target.closest(INTERACTIVE)));
+    };
+
+    document.addEventListener(
+      "pointermove",
+      (e) => {
+        if (e.pointerType !== "mouse") return;
+        x = e.clientX;
+        y = e.clientY;
+        target = e.target as Element;
+        const de = document.documentElement;
+        const nearEdge = x - HX + CW + SAFE > de.clientWidth || y - HY + CH + SAFE > de.clientHeight;
+        const inText = !!(target && target.closest && target.closest(TEXT));
+        setActive(nearEdge && !inText);
+        if (active && !raf) raf = requestAnimationFrame(frame);
+      },
+      { passive: true },
+    );
+
+    document.addEventListener("pointerleave", () => setActive(false));
+    document.documentElement.addEventListener("mouseleave", () => setActive(false));
+    window.addEventListener("blur", () => setActive(false));
+    // Si se abre o cierra un visor (dialog) con el mouse en el borde, vuelve a ponerlo arriba
+    document.addEventListener("click", () => active && setTimeout(top, 30), true);
+  }
+  document.addEventListener("astro:page-load", initCursorEdge);
+  initCursorEdge();
+</script>

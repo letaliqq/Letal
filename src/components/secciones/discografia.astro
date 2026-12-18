@@ -187,10 +187,10 @@ const enlaces = (d: Props["discos"][number]) =>
     color: inherit;
     font: inherit;
     text-align: left;
-    cursor: pointer;
+    cursor: var(--cursor-hover);
   }
   .disc-open:disabled {
-    cursor: default;
+    cursor: var(--cursor-default);
   }
 
   .disc-art {
@@ -333,7 +333,7 @@ const enlaces = (d: Props["discos"][number]) =>
     color: rgba(255, 255, 255, 0.7);
     font-size: 1.75rem;
     line-height: 1;
-    cursor: pointer;
+    cursor: var(--cursor-hover);
   }
   .disc-close:hover {
     color: #fff;
@@ -413,7 +413,7 @@ const enlaces = (d: Props["discos"][number]) =>
     border: 1px solid rgba(255, 255, 255, 0.35);
     border-radius: 50%;
     color: #fff;
-    cursor: pointer;
+    cursor: var(--cursor-hover);
     transition: background 0.2s ease, border-color 0.2s ease;
   }
   .dp-btn:hover {
@@ -455,7 +455,7 @@ const enlaces = (d: Props["discos"][number]) =>
     height: 1.25rem;
     margin: 0;
     background: transparent;
-    cursor: pointer;
+    cursor: var(--cursor-hover);
     -webkit-appearance: none;
     appearance: none;
   }
@@ -516,7 +516,7 @@ const enlaces = (d: Props["discos"][number]) =>
     letter-spacing: 0.1em;
     text-align: left;
     text-transform: uppercase;
-    cursor: pointer;
+    cursor: var(--cursor-hover);
     transition: color 0.2s ease, background 0.2s ease;
   }
   .dp-track:hover {

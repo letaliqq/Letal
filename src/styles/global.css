@@ -42,3 +42,24 @@ body {
   font-style: normal;
   font-display: swap;
 }
+
+/* ===== CURSOR PERSONALIZADO (flecha de metal con calavera, de la banda) =====
+   Imágenes en public/cursors/: cursor-default (normal) y cursor-hover (enlaces y botones).
+   La versión @2x (126 px) es para pantallas retina; equivale a 1.66x del tamaño base de 76 px. Solo se activa con mouse (no en celulares). */
+:root {
+  --cursor-default: image-set(url("/cursors/cursor-default.png") 1x, url("/cursors/cursor-default@2x.png") 1.66x) 2 2, auto;
+  --cursor-hover: image-set(url("/cursors/cursor-hover.png") 1x, url("/cursors/cursor-hover@2x.png") 1.66x) 2 2, pointer;
+}
+@media (hover: hover) and (pointer: fine) {
+  html,
+  body {
+    cursor: var(--cursor-default);
+  }
+  /* :where() deja especificidad 0: zoom-in, zoom-out o text de cada componente siguen mandando */
+  :where(a, button, summary, label[for], select, [role="button"], input[type="range"], input[type="checkbox"]) {
+    cursor: var(--cursor-hover);
+  }
+  :where(input[type="text"], input[type="search"], input[type="email"], textarea) {
+    cursor: text;
+  }
+}

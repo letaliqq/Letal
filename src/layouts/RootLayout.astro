@@ -2,8 +2,34 @@
 import "../styles/global.css";
 import { ClientRouter } from "astro:transitions";
 import LoadingIndicator from "astro-loading-indicator/component";
+import CursorEdge from "../components/CursorEdge.astro";
+import Motion from "../components/Motion.astro";
 
-const { title, description } = Astro.props;
+const {
+  title,
+  description,
+  image = "/og-image.jpg",
+  imageAlt = "Letal, banda de thrash heavy metal de Iquique, Chile",
+  sameAs = [],
+} = Astro.props;
+
+// Direcciones absolutas (las redes sociales no entienden las relativas)
+const base = Astro.site ?? new URL("https://letaliqq.com");
+const canonical = new URL(Astro.url.pathname, base).href;
+const ogImage = new URL(image, base).href;
+
+// Datos estructurados: ayudan a Google a entender que es una banda
+const jsonLd = {
+  "@context": "https://schema.org",
+  "@type": "MusicGroup",
+  name: "Letal",
+  url: base.href,
+  image: ogImage,
+  genre: ["Thrash metal", "Heavy metal"],
+  foundingDate: "2016",
+  foundingLocation: { "@type": "Place", name: "Iquique, Chile" },
+  sameAs: sameAs.filter((u: string) => /^https?:\/\//.test(u)),
+};
 ---
 
 <!doctype html>
@@ -20,9 +46,26 @@ const { title, description } = Astro.props;
     {/* Fuentes alojadas en el propio sitio (más rápido y sin pedir nada a Google) */}
     <link rel="preload" as="font" type="font/woff2" href="/fonts/new-rocker-latin-400-normal.woff2" crossorigin />
     <link rel="preload" as="font" type="font/woff2" href="/fonts/space-mono-latin-400-normal.woff2" crossorigin />
+    <link rel="canonical" href={canonical} />
+    <meta name="robots" content="index, follow, max-image-preview:large" />
+
+    {/* Vista previa al compartir (WhatsApp, Facebook, Instagram, Telegram, X…) */}
+    <meta property="og:site_name" content="LETAL" />
     <meta property="og:title" content={title} />
     <meta property="og:description" content={description} />
     <meta property="og:type" content="website" />
+    <meta property="og:url" content={canonical} />
+    <meta property="og:locale" content="es_CL" />
+    <meta property="og:image" content={ogImage} />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content={imageAlt} />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content={title} />
+    <meta name="twitter:description" content={description} />
+    <meta name="twitter:image" content={ogImage} />
+    <meta name="twitter:image:alt" content={imageAlt} />
+    <script type="application/ld+json" set:html={JSON.stringify(jsonLd)} />
     <meta name="theme-color" content="#000000" />
 
     <ClientRouter />
@@ -30,5 +73,7 @@ const { title, description } = Astro.props;
   </head>
   <body>
     <slot />
+    <CursorEdge />
+    <Motion />
   </body>
 </html>

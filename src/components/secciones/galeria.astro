@@ -217,7 +217,7 @@ const modoAlbumes = albumes.some((a) => a.key);
     letter-spacing: 0.3em;
     text-transform: uppercase;
     color: rgba(255, 255, 255, 0.5);
-    cursor: pointer;
+    cursor: var(--cursor-hover);
     transition: color 0.25s ease, border-color 0.25s ease;
   }
   .gal-filtro:hover {
@@ -256,7 +256,7 @@ const modoAlbumes = albumes.some((a) => a.key);
     background: none;
     color: inherit;
     text-align: left;
-    cursor: pointer;
+    cursor: var(--cursor-hover);
   }
   .gal-album-open img {
     display: block;
@@ -316,7 +316,7 @@ const modoAlbumes = albumes.some((a) => a.key);
     font-size: 0.72rem;
     letter-spacing: 0.3em;
     color: rgba(255, 255, 255, 0.7);
-    cursor: pointer;
+    cursor: var(--cursor-hover);
     transition: color 0.2s ease;
   }
   .gal-back:hover {
@@ -351,7 +351,7 @@ const modoAlbumes = albumes.some((a) => a.key);
     padding: 0;
     border: 0;
     background: none;
-    cursor: zoom-in;
+    cursor: var(--cursor-hover);
     color: inherit;
   }
   .gal-open img {
@@ -413,7 +413,7 @@ const modoAlbumes = albumes.some((a) => a.key);
     letter-spacing: 0.35em;
     text-transform: uppercase;
     color: #fff;
-    cursor: pointer;
+    cursor: var(--cursor-hover);
     transition: border-color 0.25s ease, letter-spacing 0.25s ease;
   }
   .gal-more:hover {
@@ -501,7 +501,7 @@ const modoAlbumes = albumes.some((a) => a.key);
     border: 0;
     color: #fff;
     opacity: 0.75;
-    cursor: pointer;
+    cursor: var(--cursor-hover);
     line-height: 1;
     transition: opacity 0.2s ease;
   }
@@ -620,12 +620,46 @@ const modoAlbumes = albumes.some((a) => a.key);
 
       const irAlTope = () => root.scrollIntoView({ behavior: "smooth", block: "start" });
 
+      // Cambio de vista con salida suave: lo que se ve se desvanece, se actualiza y vuelve a aparecer.
+      // (Con "reducir movimiento" activado, el cambio es directo.)
+      let cambiando = false;
+      const cambiar = (accion: () => void) => {
+        const sinMovimiento = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+        const vistos = [albumsEl, grid, bar].filter((el): el is HTMLElement => !!el && !el.hidden);
+        if (sinMovimiento || !vistos.length) {
+          accion();
+          return;
+        }
+        if (cambiando) return;
+        cambiando = true;
+        vistos.forEach((el) => {
+          el.style.transition = "opacity 0.2s ease";
+          el.style.opacity = "0";
+        });
+        setTimeout(() => {
+          accion();
+          requestAnimationFrame(() => {
+            vistos.forEach((el) => {
+              el.style.transition = "opacity 0.45s ease";
+              el.style.opacity = "";
+            });
+            setTimeout(() => {
+              vistos.forEach((el) => (el.style.transition = ""));
+              cambiando = false;
+            }, 480);
+          });
+        }, 210);
+      };
+
       filtros.forEach((b) =>
         b.addEventListener("click", () => {
-          filtro = b.dataset.filter || "all";
-          limite = porTanda;
+          if (cambiando) return;
           filtros.forEach((x) => x.classList.toggle("is-active", x === b));
-          render();
+          cambiar(() => {
+            filtro = b.dataset.filter || "all";
+            limite = porTanda;
+            render();
+          });
         })
       );
       more.addEventListener("click", () => {
@@ -635,17 +669,23 @@ const modoAlbumes = albumes.some((a) => a.key);
 
       root.querySelectorAll<HTMLButtonElement>(".gal-album-open").forEach((b) =>
         b.addEventListener("click", () => {
-          album = b.dataset.album ?? "";
-          limite = porTanda;
-          if (barTitle) barTitle.textContent = b.querySelector(".gal-album-name")?.textContent || "";
-          render();
+          if (cambiando) return;
           irAlTope();
+          cambiar(() => {
+            album = b.dataset.album ?? "";
+            limite = porTanda;
+            if (barTitle) barTitle.textContent = b.querySelector(".gal-album-name")?.textContent || "";
+            render();
+          });
         })
       );
       root.querySelector(".gal-back")?.addEventListener("click", () => {
-        album = null;
-        render();
+        if (cambiando) return;
         irAlTope();
+        cambiar(() => {
+          album = null;
+          render();
+        });
       });
 
       // ---------- Visor ----------

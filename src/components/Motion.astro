@@ -1,0 +1,327 @@
+---
+// Efectos de movimiento suaves para toda la página (sin librerías):
+//  1. Desplazamiento suave al usar los puntos laterales y los enlaces internos.
+//  2. Entrada de la portada (logo y frase aparecen con desenfoque que se aclara).
+//  3. La portada se desvanece y sube un poco al bajar.
+//  4. Los elementos de cada sección aparecen al llegar a la pantalla, de a uno.
+//  5. Parallax suave en los videos e imágenes de fondo de las secciones.
+// Todo se desactiva si la persona tiene activado "reducir movimiento" en su sistema.
+---
+
+<style is:global>
+  @media (prefers-reduced-motion: no-preference) {
+    html {
+      scroll-behavior: smooth;
+    }
+
+    /* 2. Entrada de la portada */
+    @keyframes motion-logo-in {
+      from {
+        opacity: 0;
+        transform: scale(0.94);
+        filter: blur(10px);
+      }
+      to {
+        opacity: 1;
+        transform: none;
+        filter: blur(0);
+      }
+    }
+    @keyframes motion-fade-in {
+      from {
+        opacity: 0;
+        transform: translateY(8px);
+      }
+      to {
+        opacity: 1;
+        transform: none;
+      }
+    }
+    /* "backwards": solo aplica el estado inicial; al terminar vuelve al estilo normal del elemento */
+    @keyframes motion-opacity-in {
+      from {
+        opacity: 0;
+      }
+    }
+    .hero-logo {
+      animation: motion-logo-in 1.6s cubic-bezier(0.22, 1, 0.36, 1) 0.1s backwards;
+    }
+    .hero-tagline {
+      animation: motion-fade-in 1.2s cubic-bezier(0.22, 1, 0.36, 1) 0.7s backwards;
+    }
+    .hero-social {
+      animation: motion-fade-in 1.2s cubic-bezier(0.22, 1, 0.36, 1) 1s backwards;
+    }
+    .rail-nav,
+    .rail-social {
+      animation: motion-opacity-in 1.4s ease 1.2s backwards;
+    }
+
+    /* 4. Aparición al hacer scroll (la clase "reveal" la pone el script) */
+    html .reveal {
+      opacity: 0 !important;
+      transform: translate3d(0, 28px, 0) !important;
+      transition:
+        opacity 0.9s cubic-bezier(0.22, 1, 0.36, 1) var(--reveal-delay, 0ms),
+        transform 0.9s cubic-bezier(0.22, 1, 0.36, 1) var(--reveal-delay, 0ms) !important;
+    }
+    html .reveal.reveal-in {
+      opacity: 1 !important;
+      transform: none !important;
+    }
+    html .reveal-title {
+      transform: translate3d(-18px, 0, 0) !important;
+    }
+    html .reveal-title.reveal-in {
+      transform: none !important;
+    }
+
+    /* 6. Ventanas (visores de fotos, flyers y reproductor): entran y salen con fundido */
+    html dialog {
+      opacity: 0;
+      transition:
+        opacity 0.4s ease,
+        transform 0.5s cubic-bezier(0.22, 1, 0.36, 1),
+        overlay 0.4s allow-discrete,
+        display 0.4s allow-discrete;
+    }
+    html dialog[open] {
+      opacity: 1;
+    }
+    html dialog.disc-dialog {
+      transform: translateY(14px) scale(0.98);
+    }
+    html dialog.disc-dialog[open] {
+      transform: none;
+    }
+    @starting-style {
+      html dialog[open] {
+        opacity: 0;
+      }
+      html dialog.disc-dialog[open] {
+        transform: translateY(14px) scale(0.98);
+      }
+    }
+    html dialog::backdrop {
+      opacity: 0;
+      transition:
+        opacity 0.4s ease,
+        overlay 0.4s allow-discrete,
+        display 0.4s allow-discrete;
+    }
+    html dialog[open]::backdrop {
+      opacity: 1;
+    }
+    @starting-style {
+      html dialog[open]::backdrop {
+        opacity: 0;
+      }
+    }
+
+    /* 7. Galería: lo que aparece (al filtrar, abrir un álbum o "Ver más") entra suavemente */
+    @keyframes motion-gal-in {
+      from {
+        opacity: 0;
+        transform: translate3d(0, 16px, 0) scale(0.98);
+      }
+    }
+    html .motion-gal-in {
+      animation: motion-gal-in 0.7s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+      animation-delay: var(--motion-i, 0ms);
+    }
+    /* Foto del visor: cambio con fundido */
+    @keyframes motion-img-swap {
+      from {
+        opacity: 0;
+        transform: scale(0.985);
+      }
+    }
+    html .motion-img-swap {
+      animation: motion-img-swap 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    /* Hover más suave en fotos y portadas de álbum */
+    html .gal-open img,
+    html .gal-album-open img {
+      transition:
+        transform 0.8s cubic-bezier(0.22, 1, 0.36, 1),
+        box-shadow 0.6s ease,
+        filter 0.6s ease !important;
+    }
+    html .ev-chevron {
+      transition: transform 0.45s cubic-bezier(0.22, 1, 0.36, 1) !important;
+    }
+  }
+</style>
+
+<script>
+  function initMotion() {
+    const w = window as any;
+    if (w.__motionInit) return;
+    w.__motionInit = true;
+
+    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (reduce) return;
+
+    const vh = () => window.innerHeight;
+
+    /* ---------- 4. Aparición al hacer scroll ---------- */
+    const SELECTORS = [
+      ".section-header",
+      ".ev-item",
+      ".ev-past",
+      ".disc-item",
+      ".gal-album",
+      ".gal-bar",
+      ".gal-open",
+      ".bio-hito",
+      ".bio-fig",
+      ".bio-texto",
+    ];
+    const els = Array.from(document.querySelectorAll<HTMLElement>(SELECTORS.join(",")));
+    const io = new IntersectionObserver(
+      (entries) => {
+        entries.forEach((entry) => {
+          if (!entry.isIntersecting) return;
+          const el = entry.target as HTMLElement;
+          io.unobserve(el);
+          el.classList.add("reveal-in");
+          // Al terminar, se quita todo para no estorbar los efectos propios del elemento (hover, etc.)
+          const done = () => {
+            el.classList.remove("reveal", "reveal-in", "reveal-title");
+            el.style.removeProperty("--reveal-delay");
+          };
+          const delay = parseInt(el.style.getPropertyValue("--reveal-delay")) || 0;
+          setTimeout(done, delay + 1100);
+        });
+      },
+      { threshold: 0.12, rootMargin: "0px 0px -6% 0px" },
+    );
+
+    const seen = new Map<Element, number>();
+    els.forEach((el) => {
+      if (el.closest("dialog") || el.closest("details:not([open])") && !el.matches(".ev-past")) return;
+      const rect = el.getBoundingClientRect();
+      if (rect.height === 0) return; // oculto (por ejemplo, fotos de "Ver más")
+      if (rect.top < vh() * 0.92 && rect.bottom > 0) return; // ya está a la vista al cargar
+      const parent = el.parentElement as Element;
+      const idx = seen.get(parent) ?? 0;
+      seen.set(parent, idx + 1);
+      el.style.setProperty("--reveal-delay", `${Math.min(idx, 6) * 90}ms`);
+      el.classList.add("reveal");
+      if (el.matches(".section-header")) el.classList.add("reveal-title");
+      io.observe(el);
+    });
+
+    /* ---------- 8. Desplegable "Eventos anteriores": abre y cierra deslizando ---------- */
+    document.querySelectorAll<HTMLDetailsElement>("details.ev-past").forEach((d) => {
+      if (d.dataset.motion) return;
+      d.dataset.motion = "1";
+      const summary = d.querySelector("summary") as HTMLElement;
+      let anim: Animation | null = null;
+      summary.addEventListener("click", (e) => {
+        e.preventDefault();
+        const opening = !d.open;
+        anim?.cancel();
+        const from = d.offsetHeight;
+        if (opening) d.open = true;
+        const openH = opening ? d.offsetHeight : from;
+        const closedH = summary.offsetHeight + (d.offsetHeight - d.clientHeight);
+        const [h0, h1] = opening ? [from, openH] : [from, closedH];
+        d.style.overflow = "hidden";
+        // "forwards" mantiene la altura final hasta que se actualiza el estado (evita un parpadeo)
+        const current = d.animate({ height: [`${h0}px`, `${h1}px`] }, { duration: 520, easing: "cubic-bezier(0.22, 1, 0.36, 1)", fill: "forwards" });
+        anim = current;
+        current.onfinish = () => {
+          if (!opening) d.open = false;
+          d.style.overflow = "";
+          current.cancel();
+          if (anim === current) anim = null;
+        };
+      });
+    });
+
+    /* ---------- 7. Galería: animación al aparecer fotos/álbumes y al cambiar la foto del visor ---------- */
+    const gal = document.querySelector<HTMLElement>(".gal, .galeria, #galeria");
+    if (gal) {
+      const TRACK = ".gal-album, .gal-item, .gal-bar, .gal-more";
+      const shown = (el: Element) => (el as HTMLElement).offsetParent !== null;
+      const was = new WeakMap<Element, boolean>();
+      gal.querySelectorAll(TRACK).forEach((el) => was.set(el, shown(el)));
+
+      const mo = new MutationObserver((records) => {
+        const touched = new Set<Element>();
+        records.forEach((r) => r.target instanceof Element && touched.add(r.target));
+        const toAnimate: HTMLElement[] = [];
+        gal.querySelectorAll<HTMLElement>(TRACK).forEach((el) => {
+          const now = shown(el);
+          const before = was.get(el);
+          was.set(el, now);
+          if (now && before === false) toAnimate.push(el);
+        });
+        toAnimate.forEach((el, i) => {
+          el.style.setProperty("--motion-i", `${Math.min(i, 12) * 45}ms`);
+          el.classList.remove("motion-gal-in");
+          void el.offsetWidth; // reinicia la animación
+          el.classList.add("motion-gal-in");
+          setTimeout(() => {
+            el.classList.remove("motion-gal-in");
+            el.style.removeProperty("--motion-i");
+          }, 1400);
+        });
+      });
+      mo.observe(gal, { attributes: true, attributeFilter: ["hidden"], subtree: true });
+
+      const lbImg = gal.querySelector<HTMLImageElement>(".gal-lb-img");
+      if (lbImg) {
+        new MutationObserver(() => {
+          lbImg.classList.remove("motion-img-swap");
+          void lbImg.offsetWidth;
+          lbImg.classList.add("motion-img-swap");
+        }).observe(lbImg, { attributes: true, attributeFilter: ["src"] });
+      }
+    }
+
+    /* ---------- 3 y 5. Portada y parallax al hacer scroll ---------- */
+    const heroContent = document.querySelector<HTMLElement>(".hero-content");
+    const heroBg = document.querySelector<HTMLElement>(".hero-bg");
+    const hero = document.querySelector<HTMLElement>(".hero");
+    const parallax = Array.from(document.querySelectorAll<HTMLElement>(".parallax-media[data-speed]")).map((media) => ({
+      media,
+      section: media.closest("section") as HTMLElement,
+      speed: parseFloat(media.dataset.speed || "0.4"),
+    }));
+
+    let ticking = false;
+    const update = () => {
+      ticking = false;
+      const y = window.scrollY;
+      const h = vh();
+
+      if (hero && heroContent && y < hero.offsetHeight * 1.1) {
+        const p = Math.min(1, Math.max(0, y / (hero.offsetHeight * 0.75)));
+        heroContent.style.opacity = String(1 - p);
+        heroContent.style.translate = `0 ${(-p * 40).toFixed(1)}px`;
+        if (heroBg) heroBg.style.translate = `0 ${(y * 0.22).toFixed(1)}px`;
+      }
+
+      parallax.forEach(({ media, section, speed }) => {
+        const r = section.getBoundingClientRect();
+        if (r.bottom < -100 || r.top > h + 100) return;
+        const offset = (r.top + r.height / 2 - h / 2) * speed * -0.12;
+        const max = r.height * 0.04; // el fondo tiene un 5% extra arriba, nunca se ve el borde
+        media.style.translate = `0 ${Math.max(-max, Math.min(max, offset)).toFixed(1)}px`;
+      });
+    };
+    const onScroll = () => {
+      if (!ticking) {
+        ticking = true;
+        requestAnimationFrame(update);
+      }
+    };
+    window.addEventListener("scroll", onScroll, { passive: true });
+    window.addEventListener("resize", onScroll);
+    update();
+  }
+  document.addEventListener("astro:page-load", initMotion);
+  initMotion();
+</script>

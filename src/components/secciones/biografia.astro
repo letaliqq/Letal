@@ -137,7 +137,7 @@ const lado = imagen_posicion === "izquierda" ? "izq" : imagen_posicion === "cent
     padding: 0;
     border: 0;
     background: none;
-    cursor: zoom-in;
+    cursor: var(--cursor-hover);
   }
   .bio-zoom img {
     display: block;
@@ -215,7 +215,7 @@ const lado = imagen_posicion === "izquierda" ? "izq" : imagen_posicion === "cent
     width: auto;
     height: auto;
     object-fit: contain;
-    cursor: zoom-out;
+    cursor: var(--cursor-hover);
   }
   .bio-lightbox-close {
     position: absolute;
@@ -229,7 +229,7 @@ const lado = imagen_posicion === "izquierda" ? "izq" : imagen_posicion === "cent
     color: #fff;
     font-size: 1.6rem;
     line-height: 1;
-    cursor: pointer;
+    cursor: var(--cursor-hover);
   }
   .bio-lightbox-close:hover { background: rgba(255, 255, 255, 0.15); }
 

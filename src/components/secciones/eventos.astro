@@ -111,7 +111,7 @@ const pasados = eventos.filter((e) => yaPaso(e));
     padding: 0;
     border: 0;
     background: none;
-    cursor: zoom-in;
+    cursor: var(--cursor-hover);
     color: inherit;
   }
 
@@ -181,7 +181,7 @@ const pasados = eventos.filter((e) => yaPaso(e));
   .ev-link-off {
     color: rgba(255, 255, 255, 0.45);
     border-bottom-color: transparent;
-    cursor: default;
+    cursor: var(--cursor-default);
   }
 
   .ev-link-off:hover {
@@ -207,7 +207,7 @@ const pasados = eventos.filter((e) => yaPaso(e));
 
   .ev-past summary {
     list-style: none;
-    cursor: pointer;
+    cursor: var(--cursor-hover);
     display: flex;
     align-items: center;
     justify-content: center;
@@ -347,7 +347,7 @@ const pasados = eventos.filter((e) => yaPaso(e));
     width: auto;
     height: auto;
     object-fit: contain;
-    cursor: zoom-out;
+    cursor: var(--cursor-hover);
   }
 
   .ev-lightbox-close {
@@ -359,7 +359,7 @@ const pasados = eventos.filter((e) => yaPaso(e));
     color: #fff;
     font-size: 2.2rem;
     line-height: 1;
-    cursor: pointer;
+    cursor: var(--cursor-hover);
     opacity: 0.8;
   }
 
