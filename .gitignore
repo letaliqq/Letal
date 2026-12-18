@@ -31,3 +31,6 @@ pnpm-debug.log*
 .env
 # El proyecto usa pnpm
 package-lock.json
+
+# Videos comprimidos para subir desde el panel
+videos_web/

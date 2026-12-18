@@ -39,7 +39,7 @@ export interface Env {
 const SECTION_TYPES = ["galeria", "discografia", "eventos", "biografia", "contacto"] as const;
 const ALLOWED_KEYS = new Set<string>(["hero", ...SECTION_TYPES.map((t) => `section:${t}`)]);
 
-const MAX_CONTENT_BYTES = 300_000;
+const MAX_CONTENT_BYTES = 1_000_000;
 const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
 const MAX_VIDEO_BYTES = 25 * 1024 * 1024;
 const PUBLISH_COOLDOWN_SECONDS = 60;
@@ -64,6 +64,11 @@ export default {
 
       if (path === "/api/public/content" && request.method === "GET") {
         return await publicContent(env);
+      }
+
+      // Solo desarrollo local: sirve los archivos del almacenamiento local en /media/...
+      if (path.startsWith("/media/") && env.DEV_BYPASS === "true" && request.method === "GET") {
+        return await devMedia(request, env, decodeURIComponent(path.slice("/media/".length)));
       }
 
       if (path.startsWith("/api/admin/")) {
@@ -305,6 +310,36 @@ function mediaUrl(env: Env, key: string): string {
   return `${env.MEDIA_BASE_URL.replace(/\/$/, "")}/${key}`;
 }
 
+/** Solo local: entrega un archivo del R2 simulado, con soporte de Range (necesario para los videos). */
+async function devMedia(request: Request, env: Env, key: string): Promise<Response> {
+  if (!/^(images|videos)\/[A-Za-z0-9._\/-]+$/.test(key) || key.includes("..")) throw new HttpError(404, "No encontrado.");
+  const head = await env.MEDIA.head(key);
+  if (!head) throw new HttpError(404, "No encontrado.");
+
+  const size = head.size;
+  const type = head.httpMetadata?.contentType ?? "application/octet-stream";
+  const range = /^bytes=(\d*)-(\d*)$/.exec(request.headers.get("Range") ?? "");
+  const base = { "Content-Type": type, "Accept-Ranges": "bytes", "Cache-Control": "no-store" };
+
+  if (range && (range[1] || range[2])) {
+    let start = range[1] ? Number(range[1]) : size - Number(range[2]);
+    let end = range[1] && range[2] ? Number(range[2]) : size - 1;
+    start = Math.max(0, start);
+    end = Math.min(size - 1, end);
+    if (start > end) return new Response(null, { status: 416, headers: { ...base, "Content-Range": `bytes */${size}` } });
+    const obj = await env.MEDIA.get(key, { range: { offset: start, length: end - start + 1 } });
+    if (!obj) throw new HttpError(404, "No encontrado.");
+    return new Response(obj.body, {
+      status: 206,
+      headers: { ...base, "Content-Range": `bytes ${start}-${end}/${size}`, "Content-Length": String(end - start + 1) },
+    });
+  }
+
+  const obj = await env.MEDIA.get(key);
+  if (!obj) throw new HttpError(404, "No encontrado.");
+  return new Response(obj.body, { headers: { ...base, "Content-Length": String(size) } });
+}
+
 /* ------------------------------------------------------------------ */
 /* Publicar (reconstruir la web en GitHub)                             */
 /* ------------------------------------------------------------------ */
@@ -319,6 +354,9 @@ function githubHeaders(env: Env): Record<string, string> {
 }
 
 async function publish(env: Env): Promise<Response> {
+  // Desarrollo local: no hay nada que reconstruir; el sitio local lee los cambios directo del panel.
+  if (env.DEV_BYPASS === "true") return json({ ok: true, local: true });
+
   if (!env.GITHUB_TOKEN) {
     throw new HttpError(503, "Falta configurar la conexión con GitHub (GITHUB_TOKEN).");
   }
@@ -367,6 +405,10 @@ async function cooldownRemaining(env: Env): Promise<number> {
 }
 
 async function publishStatus(env: Env): Promise<Response> {
+  if (env.DEV_BYPASS === "true") {
+    const now = new Date().toISOString();
+    return json({ configured: true, local: true, cooldown: 0, run: { status: "completed", conclusion: "success", createdAt: now, updatedAt: now } });
+  }
   if (!env.GITHUB_TOKEN) return json({ configured: false });
   const cooldown = await cooldownRemaining(env);
 

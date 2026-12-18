@@ -31,6 +31,14 @@
   /*border: 1px solid white; /* Temporal para ver los límites */
 }
 
+/* Deja libres los bordes donde van los carriles laterales */
+@media (min-width: 768px) {
+  .section-base {
+    padding-left: 4.25rem;
+    padding-right: 4.25rem;
+  }
+}
+
 .section-header {
   margin-bottom: 1rem;
   text-align: left;
@@ -220,69 +228,41 @@
 
 /* ===== FOOTER ===== */
 .footer {
-  border-top: 2px solid var(--color-red-glow);
-  padding: 1rem 1rem;
-  background: linear-gradient(to bottom, black, #1a0000);
-}
-
-.footer-content {
   display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: space-between;
-  gap: 2rem;
-}
-
-@media (min-width: 768px) {
-  .footer-content {
-    flex-direction: row;
-  }
+  gap: 1.1rem;
+  padding: 2.5rem 1rem 3rem;
+  background: #000;
 }
 
 .footer-logo {
-  font-family: "New Rocker", cursive;
-  font-size: 2.25rem;
-  font-weight: 900;
-  letter-spacing: -0.02em;
-  color: rgba(255, 255, 255, 0.9);
-  text-shadow: 2px 2px 0 var(--color-red-metal);
-}
-
-.footer-links {
-  display: flex;
-  gap: 3rem;
-  font-size: 0.875rem;
-  color: #9ca3af;
-}
-
-.footer-link {
-  transition: all 0.2s ease;
-  position: relative;
-}
-
-.footer-link:hover {
-  color: var(--color-red-metal);
-}
-
-.footer-link::after {
-  content: "";
-  position: absolute;
-  bottom: -5px;
-  left: 0;
-  width: 0;
-  height: 1px;
-  background: var(--color-red-metal);
-  transition: width 0.3s ease;
-}
-
-.footer-link:hover::after {
-  width: 100%;
+  width: 64px;
+  height: auto;
+  opacity: 0.85;
 }
 
 .footer-copyright {
-  font-size: 0.875rem;
-  color: #4b5563;
+  margin: 0;
+  font-family: "Space Mono", ui-monospace, monospace;
+  font-size: 0.68rem;
+  letter-spacing: 0.3em;
+  text-transform: uppercase;
+  color: rgba(255, 255, 255, 0.4);
 }
+
+/* Contacto: una pantalla casi completa, centrada y con mucho aire */
+.section-contacto {
+  min-height: 80vh;
+  min-height: 80svh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.section-contacto > .container-custom {
+  width: 100%;
+}
+
 
 /* ===== ANIMACIONES ===== */
 @keyframes sectionReveal {

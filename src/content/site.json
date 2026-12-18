@@ -12,7 +12,7 @@
     {
       "title": "GALERÍA",
       "section_type": "galeria",
-      "order": 1,
+      "order": 3,
       "background": {
         "type": "image",
         "src": "/images/backgrounds/bg_1.jpg",
@@ -52,7 +52,8 @@
           "cover": "/images/discografia/2019_ep_trash_heavy_metal.png",
           "plataformas": {
             "youtube": "https://www.youtube.com/watch?v=sO6yMTHSZtM"
-          }
+          },
+          "canciones": "0:00 Decadencia\n4:24 Perversión\n8:21 Arcontes\n13:17 Eliminación\n17:10 Fear and pain"
         },
         {
           "titulo": "Fear, Bloody, Horror and Pain. (Full Lenght)",
@@ -61,7 +62,8 @@
           "plataformas": {
             "spotify": "https://open.spotify.com/intl-es/album/4PBglReyqbJwDzf2j7M5sP?si=ymWEGM9jR9eg0ED8iK_NqQ",
             "youtube": "https://www.youtube.com/watch?v=Q17rooFsqTg"
-          }
+          },
+          "canciones": "0:00 Intro\n1:19 Renacer\n7:32 La palabra de un fiel cristiano\n12:07 El arte de la destrucción\n18:49 Letal\n23:37 Fear and pain\n29:57 Perversión\n33:56 Devastación\n39:21 Decadencia\n43:47 Eliminación\n47:42 Arcontes"
         }
       ],
       "visible": true
@@ -69,7 +71,7 @@
     {
       "title": "PRÓXIMOS EVENTOS",
       "section_type": "eventos",
-      "order": 3,
+      "order": 1,
       "background": {
         "type": "image",
         "src": "/images/backgrounds/bg_2.jpg",
@@ -99,7 +101,21 @@
       "imagen_titulo": "LETAL en concierto, 2024",
       "imagen_posicion": "derecha",
       "body": "Letal es una banda chilena creada el 26 de noviembre del 2016 en la ciudad de Iquique, Chile.\n\nNace en un Metalfest Oasis Pica el 06 de febrero del 2016, tras la separación de la banda heavy metal “Poder” de Iquique, por distintos conflictos entre los integrantes de la banda. El vocalista/Bajista Jesús Macpherzo (ex obliteración, ex mandrágora, ex sótano) y el guitarrista Manuel Álamos (ex Poder) se juntan para trabajar combinando ideas de un nuevo proyecto musical. Reunión que da como resultado la primera canción de la banda “Renacer”. En el mismo tiempo presentan el proyecto a otros dos ex miembros de la banda “Poder”, guitarrista Jonathan Campusano y baterista Guillermo Valenzuela formándose así “LETAL”\n\nLa idea inicial del proyecto fue trabajar en un género Heavy Metal, pero dada las circunstancias en que no encontraron vocalista adecuado para el género, pasa a tomar el rol de vocal Jesús Macpherzo, dándole así sus influencias Death-Thrash a la banda, esto le dio un toque más agresivo al heavy metal que se estaba creando, por lo que sus integrantes decidieron ponerle un género propio denominado THRASH-HEAVY LETHAL.\n\nLa banda realizó su primera presentación en un festival de Iquique “Pocololo metal mosh vol. 3” el 4 de agosto 2018.\n\nEn la actualidad la banda se encuentra trabajando en su primer álbum de estudio, el que tendrá 1 hora de repertorio aproximadamente, que será lanzado a finales del mes de agosto del 2019.\n\nEl 27 y 28 de julio del 2019 la banda debutara por primera vez en el extranjero en la ciudad del Alto y Oruro en Bolivia.",
-      "visible": true
+      "visible": true,
+      "hitos": [
+        {
+          "anio": "2016",
+          "texto": "Nace Letal en Iquique"
+        },
+        {
+          "anio": "2018",
+          "texto": "Primera presentación"
+        },
+        {
+          "anio": "2019",
+          "texto": "Debut en Bolivia"
+        }
+      ]
     },
     {
       "title": "CONTACTO",
@@ -120,6 +136,16 @@
           "tipo": "Facebook",
           "valor": "/Metaliquique",
           "link": "https://www.facebook.com/Metaliquique/"
+        },
+        {
+          "tipo": "YouTube",
+          "valor": "@letaliquique",
+          "link": "https://www.youtube.com/@letaliquique"
+        },
+        {
+          "tipo": "Spotify",
+          "valor": "Letal",
+          "link": "https://open.spotify.com/artist/0lh3EwOusqbOoOsu7OHNn6"
         }
       ],
       "contacto_directo": [

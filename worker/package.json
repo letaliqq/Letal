@@ -7,6 +7,8 @@
     "deploy": "wrangler deploy",
     "db:schema:local": "wrangler d1 execute letal-db --local --file=./schema.sql",
     "db:seed:local": "wrangler d1 execute letal-db --local --file=./seed.sql",
+    "db:pull": "node scripts/pull-prod.mjs",
+    "setup:local": "npm run db:schema:local && npm run db:pull",
     "db:schema:remote": "wrangler d1 execute letal-db --remote --file=./schema.sql",
     "db:seed:remote": "wrangler d1 execute letal-db --remote --file=./seed.sql",
     "typecheck": "tsc --noEmit"

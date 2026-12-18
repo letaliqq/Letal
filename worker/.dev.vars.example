@@ -3,3 +3,5 @@
 DEV_BYPASS=true
 DEV_EMAIL=correo-del-dueno@gmail.com
 GITHUB_TOKEN=
+MEDIA_BASE_URL=http://localhost:8787/media
+SITE_URL=http://localhost:4321

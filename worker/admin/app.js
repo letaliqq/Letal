@@ -8,7 +8,7 @@
     { type: "discografia", label: "Discografía" },
     { type: "eventos", label: "Eventos" },
     { type: "biografia", label: "Biografía" },
-    { type: "contacto", label: "Contacto" },
+    { type: "contacto", label: "Redes y correo" },
   ];
   const TABS = [
     { id: "portada", label: "Portada" },
@@ -37,6 +37,8 @@
     tab: "portada",
     status: null,
     busy: false,
+    // Estado de la pestaña Galería (filtros, foto abierta y valores para las próximas subidas)
+    gal: { q: "", cat: "", album: "", open: null, limit: 40, up: { cat: "", album: "", date: new Date().toISOString().slice(0, 10) } },
   };
 
   /* ------------------------------ Utilidades ------------------------------ */
@@ -174,16 +176,16 @@
     });
   }
 
-  async function uploadImageFor(maxSide) {
-    const [file] = await pickFiles("image/*");
+  async function uploadImageFor(maxSide, picked) {
+    const [file] = picked ? [picked] : await pickFiles("image/*");
     if (!file) return null;
     toast("Preparando la imagen…", "warn", 2500);
     const blob = await compressImage(file, maxSide);
     return uploadBlob(blob, "image");
   }
 
-  async function uploadVideoFor() {
-    const [file] = await pickFiles("video/mp4,video/webm");
+  async function uploadVideoFor(picked) {
+    const [file] = picked ? [picked] : await pickFiles("video/mp4,video/webm");
     if (!file) return null;
     if (!/^video\/(mp4|webm)$/.test(file.type)) throw new Error("Usa un video en formato MP4 o WebM.");
     const mb = file.size / 1048576;
@@ -264,17 +266,27 @@
 
   function backgroundCard(base) {
     const p = `${base}.background`;
-    const type = get(`${p}.type`) || "none";
+    const src = get(`${p}.src`);
+    const type = src ? (get(`${p}.type`) === "image" ? "image" : "video") : "none";
     const opacity = get(`${p}.opacity`) ?? 0.5;
+    const preview = !src
+      ? `<div class="preview empty">Sin fondo</div>`
+      : type === "video"
+        ? `<video class="preview" src="${esc(previewSrc(src))}" muted loop playsinline controls preload="metadata"></video>`
+        : `<img class="preview" src="${esc(previewSrc(src))}" alt="" loading="lazy" />`;
     return `
     <section class="card">
       <h3>Fondo de la sección</h3>
-      <p class="muted">Imagen o video que se ve detrás del contenido.</p>
-      ${select("Tipo de fondo", `${p}.type`, [["none", "Ninguno"], ["image", "Imagen"], ["video", "Video"]])}
-      ${type === "image" ? imageField("Imagen de fondo", `${p}.src`, { max: 2000 }) : ""}
-      ${type === "video" ? videoField("Video de fondo", `${p}.src`, `Mejor si dura 10–20 segundos y pesa menos de ${WARN_VIDEO_MB} MB.`) : ""}
-      ${type !== "none" ? `
-      <label class="field">Intensidad del fondo: <strong>${Math.round(opacity * 100)}%</strong>
+      <p class="muted">Sube una imagen o un video: el panel detecta cuál es. Los videos se repiten sin parar y sin sonido (MP4 o WebM, menos de ${MAX_VIDEO_MB} MB). Las imágenes se ajustan solas.</p>
+      <div class="img-field">
+        ${preview}
+        ${src ? `<span class="muted">Detectado: ${type === "video" ? "video" : "imagen"}</span>` : ""}
+        <div class="row">
+          <button type="button" class="btn small" data-action="upload-bg" data-path="${esc(p)}">${src ? "Cambiar fondo" : "Subir imagen o video"}</button>
+          ${src ? `<button type="button" class="btn small danger" data-action="clear-bg" data-path="${esc(p)}">Quitar</button>` : ""}
+        </div>
+      </div>
+      ${src ? `<label class="field">Intensidad del fondo: <strong>${Math.round(opacity * 100)}%</strong>
         <input type="range" min="0" max="1" step="0.05" value="${esc(opacity)}" data-bind="${esc(p)}.opacity" data-kind="number" />
       </label>` : ""}
     </section>`;
@@ -301,40 +313,68 @@
     return `
     <h2>Portada</h2>
     <section class="card">
-      <h3>Textos y botones</h3>
-      ${field("Título principal", "hero.title")}
-      <div class="grid2">
-        ${field("Texto del botón 1", "hero.primaryButtonText")}
-        ${field("Enlace del botón 1", "hero.primaryButtonLink", { hint: "Ejemplo: #eventos", placeholder: "#eventos" })}
-        ${field("Texto del botón 2", "hero.secondaryButtonText")}
-        ${field("Enlace del botón 2", "hero.secondaryButtonLink", { hint: "Ejemplo: #discografia", placeholder: "#discografia" })}
-      </div>
+      <h3>Texto</h3>
+      ${field("Frase bajo el logo", "hero.title", { hint: "Aparece pequeña, en mayúsculas, justo debajo del logo. Ejemplo: Fear, Bloody, Horror and Pain." })}
+      <p class="muted">Los íconos de redes y el correo de la portada se editan en la pestaña “Redes y correo”.</p>
     </section>
     <section class="card">
       <h3>Fondo de la portada</h3>
-      ${videoField("Video de fondo", "hero.videoSrc", `Mejor si dura 10–20 segundos y pesa menos de ${WARN_VIDEO_MB} MB.`)}
-      ${imageField("Imagen de respaldo", "hero.backgroundImage", { max: 2000, hint: "Se usa si no hay video." })}
+      ${videoField("Video de fondo", "hero.videoSrc", `Se repite sin parar y sin sonido. Pesa menos de ${MAX_VIDEO_MB} MB (1080p comprimido sirve). Los más livianos cargan más rápido en el celular.`)}
+      ${imageField("Imagen de respaldo", "hero.backgroundImage", { max: 2000, hint: "Se usa solo mientras el video carga o si no hay video." })}
     </section>`;
   }
 
-  function viewGaleria() {
+  /* ------------------------------ Galería ------------------------------ */
+  // Las categorías y álbumes no distinguen mayúsculas, tildes ni espacios sobrantes.
+  const norm = (s) => String(s ?? "").trim().toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  // Mapa clave-normalizada -> primera escritura encontrada ("Conciertos" y "conciertos" son lo mismo)
+  function uniqueLabels(values) {
+    const m = new Map();
+    for (const v of values) {
+      const t = String(v ?? "").trim();
+      if (t && !m.has(norm(t))) m.set(norm(t), t);
+    }
+    return m;
+  }
+  const photoList = () => get("sections.galeria.images") || [];
+  const photoCats = () => uniqueLabels(photoList().map((i) => i.category));
+  const photoAlbums = () => uniqueLabels(photoList().map((i) => i.album));
+  const dateTxt = (iso) => {
+    const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso || "");
+    return m ? `${Number(m[3])} ${MONTHS[Number(m[2]) - 1]} ${m[1]}` : "Sin fecha";
+  };
+
+  function galFiltered() {
+    const { q, cat, album } = state.gal;
+    const nq = norm(q);
+    const match = (val, want) => (want === "__none" ? !norm(val) : !want || norm(val) === want);
+    return photoList()
+      .map((img, i) => ({ img, i }))
+      .filter(({ img }) => {
+        if (!match(img.category, cat) || !match(img.album, album)) return false;
+        if (nq && !norm([img.title, img.description, img.album, img.category].join(" ")).includes(nq)) return false;
+        return true;
+      })
+      .sort((x, y) => (Date.parse(y.img.date) || 0) - (Date.parse(x.img.date) || 0) || x.i - y.i);
+  }
+
+  function galRowHtml({ img, i }) {
     const b = "sections.galeria";
-    const imgs = get(`${b}.images`) || [];
-    return `
-    <h2>Galería</h2>
-    ${sectionBasics("galeria")}
-    ${backgroundCard(b)}
-    <section class="card">
-      <div class="card-head">
-        <h3>Fotos (${imgs.length})</h3>
-        <button type="button" class="btn primary" data-action="add-photos">Agregar fotos</button>
-      </div>
-      <p class="muted">Puedes elegir varias fotos a la vez. Se reducen y comprimen solas antes de subirlas.</p>
-      <datalist id="cats">${PHOTO_CATEGORIES.map((c) => `<option value="${c}">`).join("")}</datalist>
-      ${imgs.length === 0 ? `<div class="empty-list">Todavía no hay fotos.</div>` : ""}
-      ${imgs.map((img, i) => `
-      <div class="item">
-        <div class="item-head"><strong>Foto ${i + 1}</strong><div class="item-actions">${moveButtons(`${b}.images`, i, imgs.length)}</div></div>
+    const open = state.gal.open === i;
+    const head = `
+      <button type="button" class="prow-head" data-action="gal-toggle" data-i="${i}" aria-expanded="${open}">
+        ${img.image ? `<img class="prow-thumb" src="${esc(previewSrc(img.image))}" alt="" loading="lazy" />` : `<span class="prow-thumb empty"></span>`}
+        <span class="prow-main">
+          <strong>${esc(img.title || "Sin título")}</strong>
+          <span class="muted">${esc(img.album || "Sin álbum")}</span>
+        </span>
+        <span class="prow-date">${esc(dateTxt(img.date))}</span>
+        <span class="chip ${img.category ? "" : "off"}">${esc(img.category || "sin categoría")}</span>
+        <span class="prow-chev" aria-hidden="true">${open ? "▴" : "▾"}</span>
+      </button>`;
+    if (!open) return `<div class="prow">${head}</div>`;
+    return `<div class="prow is-open">${head}
+      <div class="prow-detail">
         <div class="photo-layout">
           ${imageField("Foto", `${b}.images.${i}.image`)}
           <div style="display:grid;gap:12px">
@@ -342,15 +382,95 @@
             ${textarea("Descripción (opcional)", `${b}.images.${i}.description`, { rows: 2 })}
             <div class="grid2">
               <label class="field">Fecha
-                <input type="date" data-bind="${b}.images.${i}.date" data-kind="date-iso" value="${esc((get(`${b}.images.${i}.date`) || "").slice(0, 10))}" />
+                <input type="date" data-bind="${b}.images.${i}.date" data-kind="date-iso" value="${esc((img.date || "").slice(0, 10))}" />
               </label>
               <label class="field">Categoría
-                <input type="text" list="cats" data-bind="${b}.images.${i}.category" value="${esc(get(`${b}.images.${i}.category`) || "")}" placeholder="conciertos" />
+                <input type="text" list="cats" data-bind="${b}.images.${i}.category" value="${esc(img.category || "")}" placeholder="conciertos" autocomplete="off" />
               </label>
             </div>
+            <label class="field">Álbum o evento
+              <span class="hint">Las fotos con el mismo álbum se agrupan en la web. Ejemplo: Tocopilla Summer from Hell.</span>
+              <input type="text" list="albums" data-bind="${b}.images.${i}.album" value="${esc(img.album || "")}" placeholder="Nombre del evento" autocomplete="off" />
+            </label>
+            <div class="row"><button type="button" class="btn small danger" data-action="gal-remove" data-i="${i}">Borrar foto</button></div>
           </div>
         </div>
-      </div>`).join("")}
+      </div>
+    </div>`;
+  }
+
+  function galListHtml() {
+    const all = galFiltered();
+    const shown = all.slice(0, state.gal.limit);
+    if (!photoList().length) return `<div class="empty-list">Todavía no hay fotos.</div>`;
+    if (!all.length) return `<div class="empty-list">Ninguna foto coincide con la búsqueda.</div>`;
+    return (
+      shown.map(galRowHtml).join("") +
+      (all.length > shown.length ? `<div class="row" style="justify-content:center"><button type="button" class="btn" data-action="gal-more">Mostrar más (${all.length - shown.length})</button></div>` : "")
+    );
+  }
+  function galCountText() {
+    const total = photoList().length;
+    const n = galFiltered().length;
+    return n === total ? `${total} foto${total === 1 ? "" : "s"}` : `${n} de ${total}`;
+  }
+  // Actualiza solo la lista (sin tocar el cuadro de búsqueda, para no perder el cursor)
+  function galRefresh() {
+    const list = document.getElementById("gal-list");
+    const count = document.getElementById("gal-count");
+    if (list) list.innerHTML = galListHtml();
+    if (count) count.textContent = galCountText();
+  }
+
+  function viewGaleria() {
+    const b = "sections.galeria";
+    const g = state.gal;
+    const cats = photoCats();
+    const albums = photoAlbums();
+    const catOpts = uniqueLabels([...PHOTO_CATEGORIES, ...cats.values()]);
+    return `
+    <h2>Galería</h2>
+    ${sectionBasics("galeria")}
+    ${backgroundCard(b)}
+    <section class="card">
+      <div class="card-head">
+        <h3>Fotos <span class="muted" id="gal-count">${esc(galCountText())}</span></h3>
+        <button type="button" class="btn primary" data-action="add-photos">Agregar fotos</button>
+      </div>
+      <datalist id="cats">${[...catOpts.values()].map((c) => `<option value="${esc(c)}">`).join("")}</datalist>
+      <datalist id="albums">${[...albums.values()].map((c) => `<option value="${esc(c)}">`).join("")}</datalist>
+
+      <div class="preset">
+        <strong>Al agregar fotos, ponerles:</strong>
+        <div class="preset-grid">
+          <label class="field">Categoría
+            <input type="text" list="cats" data-gal="up-cat" value="${esc(g.up.cat)}" placeholder="conciertos" autocomplete="off" />
+          </label>
+          <label class="field">Álbum o evento
+            <input type="text" list="albums" data-gal="up-album" value="${esc(g.up.album)}" placeholder="Tocopilla Summer from Hell" autocomplete="off" />
+          </label>
+          <label class="field">Fecha
+            <input type="date" data-gal="up-date" value="${esc(g.up.date)}" />
+          </label>
+        </div>
+        <p class="muted">Puedes elegir varias fotos a la vez: todas entran con estos datos y se comprimen solas. No importa si escribes con mayúsculas o minúsculas.</p>
+      </div>
+
+      <div class="toolbar">
+        <input type="search" class="search" data-gal="q" value="${esc(g.q)}" placeholder="Buscar por título, descripción o álbum…" autocomplete="off" />
+        <select data-gal="cat" aria-label="Filtrar por categoría">
+          <option value="">Todas las categorías</option>
+          ${[...cats].map(([k, l]) => `<option value="${esc(k)}" ${g.cat === k ? "selected" : ""}>${esc(l)}</option>`).join("")}
+          <option value="__none" ${g.cat === "__none" ? "selected" : ""}>Sin categoría</option>
+        </select>
+        <select data-gal="album" aria-label="Filtrar por álbum">
+          <option value="">Todos los álbumes</option>
+          ${[...albums].map(([k, l]) => `<option value="${esc(k)}" ${g.album === k ? "selected" : ""}>${esc(l)}</option>`).join("")}
+          <option value="__none" ${g.album === "__none" ? "selected" : ""}>Sin álbum</option>
+        </select>
+      </div>
+
+      <div id="gal-list" class="plist">${galListHtml()}</div>
     </section>`;
   }
 
@@ -366,17 +486,23 @@
         <h3>Discos (${discos.length})</h3>
         <button type="button" class="btn primary" data-action="add-disco">Agregar disco</button>
       </div>
+      <p class="muted">En la web las portadas salen en fila, de la más nueva a la más antigua según el año. Al tocar una se abre el reproductor.</p>
       ${discos.length === 0 ? `<div class="empty-list">Todavía no hay discos.</div>` : ""}
       ${discos.map((d, i) => `
       <div class="item">
-        <div class="item-head"><strong>${esc(d.titulo || `Disco ${i + 1}`)}</strong><div class="item-actions">${moveButtons(`${b}.discos`, i, discos.length)}</div></div>
+        <div class="item-head"><strong>${esc(d.titulo || `Disco ${i + 1}`)}</strong><div class="item-actions"><button type="button" class="btn small danger" data-action="remove" data-path="${b}.discos" data-i="${i}">Borrar</button></div></div>
         <div class="photo-layout">
-          ${imageField("Portada", `${b}.discos.${i}.cover`, { max: 1200, square: true })}
+          ${imageField("Portada", `${b}.discos.${i}.cover`, { max: 1200, square: true, hint: "Cuadrada, de 1000 px o más." })}
           <div style="display:grid;gap:12px">
             ${field("Título del disco", `${b}.discos.${i}.titulo`)}
-            ${field("Año", `${b}.discos.${i}.año`, { placeholder: "2023" })}
-            ${field("Enlace de Spotify", `${b}.discos.${i}.plataformas.spotify`, { type: "url", placeholder: "https://open.spotify.com/…" })}
-            ${field("Enlace de YouTube", `${b}.discos.${i}.plataformas.youtube`, { type: "url", placeholder: "https://www.youtube.com/watch?v=…" })}
+            ${field("Año", `${b}.discos.${i}.año`, { placeholder: "2023", hint: "Define el orden en la web." })}
+            ${field("Enlace de YouTube (reproductor)", `${b}.discos.${i}.plataformas.youtube`, { type: "url", placeholder: "https://www.youtube.com/watch?v=…", hint: "El reproductor de la web usa este video. Sin enlace de YouTube no hay reproductor." })}
+            ${textarea("Canciones con tiempos (opcional)", `${b}.discos.${i}.canciones`, { rows: 8, hint: "Una por línea, con el tiempo al inicio. Ejemplo: 0:00 Intro, 3:45 Segunda canción. Puedes pegar tal cual los capítulos de la descripción del video en YouTube." })}
+            ${field("Enlace de Spotify", `${b}.discos.${i}.plataformas.spotify`, { type: "url", placeholder: "https://open.spotify.com/…", hint: "Se muestra como enlace debajo del reproductor." })}
+            <div class="grid2">
+              ${field("Enlace de Apple Music (opcional)", `${b}.discos.${i}.plataformas.apple`, { type: "url", placeholder: "https://music.apple.com/…" })}
+              ${field("Enlace de Deezer (opcional)", `${b}.discos.${i}.plataformas.deezer`, { type: "url", placeholder: "https://www.deezer.com/…" })}
+            </div>
           </div>
         </div>
       </div>`).join("")}
@@ -386,6 +512,8 @@
   function viewEventos() {
     const b = "sections.eventos";
     const list = get(`${b}.eventos`) || [];
+    const hoy = new Date().toISOString().slice(0, 10);
+    const estado = (e) => (!e.fecha_iso ? ["Sin fecha: se muestra como próximo", "off"] : e.fecha_iso < hoy ? ["Ya pasó: va a “Eventos anteriores”", "past"] : ["Próximo", "next"]);
     return `
     <h2>Eventos</h2>
     ${sectionBasics("eventos")}
@@ -395,41 +523,63 @@
         <h3>Eventos (${list.length})</h3>
         <button type="button" class="btn primary" data-action="add-evento">Nuevo evento</button>
       </div>
-      <p class="muted">En la web aparecen primero los próximos eventos y después los que ya pasaron.</p>
+      <p class="muted">Los próximos se muestran grandes. Los que ya pasaron se guardan solos en “Eventos anteriores”, un cuadro desplegable al final de la sección. Para que esto funcione, cada evento necesita su fecha. La web se actualiza sola cada día.</p>
       ${list.length === 0 ? `<div class="empty-list">Todavía no hay eventos.</div>` : ""}
-      ${list.map((e, i) => `
+      ${list.map((e, i) => {
+        const [txt, cls] = estado(e);
+        return `
       <div class="item">
-        <div class="item-head"><strong>${esc(e.fecha || "Sin fecha")} — ${esc(e.lugar || "Sin lugar")}</strong>
+        <div class="item-head"><div><strong>${esc(e.fecha || "Sin fecha")} — ${esc(e.lugar || "Sin lugar")}</strong><br /><span class="chip ${cls === "next" ? "" : "off"}">${esc(txt)}</span></div>
           <div class="item-actions"><button type="button" class="btn small danger" data-action="remove" data-path="${b}.eventos" data-i="${i}">Borrar</button></div></div>
         <div class="photo-layout">
-          ${imageField("Flyer", `${b}.eventos.${i}.flyer`)}
+          ${imageField("Flyer", `${b}.eventos.${i}.flyer`, { hint: "Se ve grande en la web y se amplía al tocarlo." })}
           <div style="display:grid;gap:12px">
             <label class="field">Fecha
               <input type="date" data-bind="${b}.eventos.${i}" data-kind="event-date" value="${esc(e.fecha_iso || "")}" />
             </label>
             ${field("Lugar", `${b}.eventos.${i}.lugar`, { placeholder: "Ciudad o recinto" })}
-            ${field("Enlace de entradas o información (opcional)", `${b}.eventos.${i}.link`, { type: "url", placeholder: "https://…" })}
+            ${field("Enlace de entradas (opcional)", `${b}.eventos.${i}.link`, { type: "url", placeholder: "https://…", hint: "Si lo pones, aparece “Comprar boletos”. Si no, dice “Próximamente”." })}
           </div>
         </div>
-      </div>`).join("")}
+      </div>`;
+      }).join("")}
     </section>`;
   }
 
   function viewBiografia() {
     const b = "sections.biografia";
+    const hitos = get(`${b}.hitos`) || [];
     return `
     <h2>Biografía</h2>
     ${sectionBasics("biografia")}
     ${backgroundCard(b)}
     <section class="card">
-      <h3>Texto</h3>
-      ${textarea("Biografía", `${b}.body`, { rows: 16, hint: "Deja una línea en blanco entre párrafos." })}
+      <div class="card-head">
+        <h3>Línea de tiempo (${hitos.length})</h3>
+        <button type="button" class="btn primary" data-action="add-hito">Agregar hito</button>
+      </div>
+      <p class="muted">Los hitos aparecen arriba de la biografía, en una línea con el año en grande. Funcionan mejor entre 3 y 5, con el texto corto. Ejemplo: 2016 · Nace en Iquique.</p>
+      ${hitos.length === 0 ? `<div class="empty-list">Sin hitos: la línea de tiempo no se muestra.</div>` : ""}
+      ${hitos.map((h, i) => `
+      <div class="item">
+        <div class="item-head"><strong>${esc(h.anio || "Año")} ${h.texto ? "· " + esc(h.texto) : ""}</strong><div class="item-actions">${moveButtons(`${b}.hitos`, i, hitos.length)}</div></div>
+        <div class="grid2">
+          ${field("Año", `${b}.hitos.${i}.anio`, { placeholder: "2019" })}
+          ${field("Texto corto", `${b}.hitos.${i}.texto`, { placeholder: "Debut en Bolivia" })}
+        </div>
+      </div>`).join("")}
     </section>
     <section class="card">
-      <h3>Imagen</h3>
-      ${imageField("Imagen de la biografía", `${b}.imagen`)}
-      ${field("Texto bajo la imagen", `${b}.imagen_titulo`)}
-      ${select("Posición de la imagen", `${b}.imagen_posicion`, [["centro", "Arriba, centrada"], ["derecha", "A la derecha"], ["izquierda", "A la izquierda"]])}
+      <h3>Texto</h3>
+      ${textarea("Frase destacada (opcional)", `${b}.destacado`, { rows: 3, hint: "Una o dos líneas que salen grandes sobre el texto. Resume quiénes son." })}
+      ${textarea("Biografía completa", `${b}.body`, { rows: 16, hint: "Deja una línea en blanco entre párrafos. Revisa que esté al día (por ejemplo, los lanzamientos)." })}
+    </section>
+    <section class="card">
+      <h3>Foto</h3>
+      <p class="muted">Se amplía al tocarla. En el celular aparece antes del texto.</p>
+      ${imageField("Foto de la biografía", `${b}.imagen`, { max: 1800 })}
+      ${field("Texto bajo la foto", `${b}.imagen_titulo`, { placeholder: "LETAL en concierto, 2024" })}
+      ${select("Posición de la foto", `${b}.imagen_posicion`, [["derecha", "A la derecha del texto"], ["izquierda", "A la izquierda del texto"], ["centro", "Arriba, centrada"], ["abajo", "Debajo del texto"]])}
     </section>`;
   }
 
@@ -438,38 +588,45 @@
     const redes = get(`${b}.contacto`) || [];
     const directo = get(`${b}.contacto_directo`) || [];
     return `
-    <h2>Contacto</h2>
-    ${sectionBasics("contacto")}
-    ${backgroundCard(b)}
+    <h2>Redes y correo</h2>
+    <section class="card">
+      <p class="muted">Estos datos aparecen como íconos redondos en el costado derecho de la web (y bajo el logo en el celular). No hay una sección “Contacto” aparte: el ícono del sobre abre el correo de abajo.</p>
+    </section>
+    <datalist id="redes">${["Instagram", "Facebook", "YouTube", "Spotify", "TikTok", "X", "Apple Music", "Bandcamp", "SoundCloud", "Deezer", "WhatsApp"].map((r) => `<option value="${r}">`).join("")}</datalist>
     <section class="card">
       <div class="card-head"><h3>Redes sociales</h3><button type="button" class="btn primary" data-action="add-red">Agregar red</button></div>
+      <p class="muted">El orden de esta lista es el orden de los íconos. El ícono se elige solo según el nombre o el enlace.</p>
       ${redes.length === 0 ? `<div class="empty-list">No hay redes.</div>` : ""}
       ${redes.map((r, i) => `
       <div class="item">
         <div class="item-head"><strong>${esc(r.tipo || `Red ${i + 1}`)}</strong><div class="item-actions">${moveButtons(`${b}.contacto`, i, redes.length)}</div></div>
         <div class="grid2">
-          ${field("Nombre", `${b}.contacto.${i}.tipo`, { placeholder: "Instagram" })}
-          ${field("Usuario a mostrar", `${b}.contacto.${i}.valor`, { placeholder: "@letal_metaliqq" })}
+          <label class="field">Red
+            <input type="text" list="redes" data-bind="${b}.contacto.${i}.tipo" value="${esc(r.tipo || "")}" placeholder="Instagram" autocomplete="off" />
+          </label>
+          ${field("Enlace", `${b}.contacto.${i}.link`, { type: "url", placeholder: "https://…" })}
         </div>
-        ${field("Enlace", `${b}.contacto.${i}.link`, { type: "url", placeholder: "https://…" })}
       </div>`).join("")}
     </section>
     <section class="card">
-      <div class="card-head"><h3>Contacto directo</h3><button type="button" class="btn primary" data-action="add-directo">Agregar dato</button></div>
-      ${directo.length === 0 ? `<div class="empty-list">No hay datos.</div>` : ""}
+      <div class="card-head"><h3>Correo de contacto</h3><button type="button" class="btn primary" data-action="add-directo">Agregar correo</button></div>
+      <p class="muted">El ícono del sobre abre un correo a la primera dirección de esta lista.</p>
+      ${directo.length === 0 ? `<div class="empty-list">No hay correo: el ícono del sobre no aparece.</div>` : ""}
       ${directo.map((r, i) => `
       <div class="item">
-        <div class="item-head"><strong>${esc(r.tipo || `Dato ${i + 1}`)}</strong><div class="item-actions">${moveButtons(`${b}.contacto_directo`, i, directo.length)}</div></div>
+        <div class="item-head"><strong>${esc(r.valor || `Correo ${i + 1}`)}</strong><div class="item-actions">${moveButtons(`${b}.contacto_directo`, i, directo.length)}</div></div>
         <div class="grid2">
-          ${field("Tipo", `${b}.contacto_directo.${i}.tipo`, { placeholder: "Email" })}
-          ${field("Valor", `${b}.contacto_directo.${i}.valor`, { placeholder: "correo@ejemplo.com" })}
+          ${field("Nombre", `${b}.contacto_directo.${i}.tipo`, { placeholder: "Email" })}
+          ${field("Correo", `${b}.contacto_directo.${i}.valor`, { type: "email", placeholder: "correo@ejemplo.com" })}
         </div>
       </div>`).join("")}
     </section>`;
   }
 
   function sortedSections() {
-    return SECTIONS.map((s) => ({ ...s, doc: state.sections[s.type] }))
+    // “Contacto” ya no es una sección de la página (sus datos van en los íconos), así que no se ordena.
+    return SECTIONS.filter((s) => s.type !== "contacto")
+      .map((s) => ({ ...s, doc: state.sections[s.type] }))
       .filter((s) => s.doc)
       .sort((a, b) => Number(a.doc.order ?? 999) - Number(b.doc.order ?? 999));
   }
@@ -479,7 +636,7 @@
     return `
     <h2>Orden de secciones</h2>
     <section class="card">
-      <p class="muted">Define en qué orden aparecen las secciones en la web y cuáles se muestran.</p>
+      <p class="muted">Define en qué orden aparecen las secciones debajo de la portada y cuáles se muestran. Los puntos de la barra lateral de la web siguen este mismo orden.</p>
       ${list.map((s, i) => `
       <div class="item">
         <div class="item-head"><strong>${i + 1}. ${esc(s.doc.title || s.label)}</strong>
@@ -517,6 +674,7 @@
     const y = window.scrollY;
     const view = VIEWS[state.tab] || viewPortada;
     $app.innerHTML = `
+    <div class="head">
     <header class="topbar">
       <span class="brand">LETAL · PANEL</span>
       <div class="topbar-right">
@@ -527,6 +685,7 @@
     <nav class="tabs" aria-label="Secciones del panel">
       ${TABS.map((t) => `<button type="button" class="tab" data-action="tab" data-tab="${t.id}" ${t.id === state.tab ? 'aria-current="page"' : ""}>${esc(t.label)}${tabDirty(t.id) ? '<span class="dot" title="Cambios sin guardar"></span>' : ""}</button>`).join("")}
     </nav>
+    </div>
     <main>${view()}</main>
     <div class="savebar">
       <span class="msg" id="savemsg"></span>
@@ -534,6 +693,11 @@
     </div>`;
     updateSaveBar();
     updatePublishButton();
+    const cur = $app.querySelector('.tab[aria-current="page"]');
+    if (cur) {
+      const nav = cur.parentElement;
+      nav.scrollLeft = cur.offsetLeft - (nav.clientWidth - cur.offsetWidth) / 2;
+    }
     window.scrollTo(0, y);
   }
 
@@ -638,7 +802,11 @@
   async function publishInner() {
     if (state.dirty.size && !(await saveAll())) return;
     try {
-      await api("/api/admin/publish", { method: "POST" });
+      const res = await api("/api/admin/publish", { method: "POST" });
+      if (res && res.local) {
+        toast("Guardado. En modo local el sitio ya se actualiza: recarga localhost:4321.", "ok", 6000);
+        return;
+      }
       startLock(PUBLISH_LOCK_MS);
       toast("Publicando… la web se actualizará en 1 o 2 minutos.");
       await refreshStatus();
@@ -726,6 +894,27 @@
       }
       return;
     }
+    if (a === "upload-bg") {
+      const [file] = await pickFiles("image/*,video/mp4,video/webm");
+      if (!file) return;
+      const isVid = file.type.startsWith("video/");
+      if (!isVid && !file.type.startsWith("image/")) throw new Error("Sube una imagen o un video (MP4 o WebM).");
+      const url = isVid ? await uploadVideoFor(file) : await uploadImageFor(2000, file);
+      if (url) {
+        set(`${path}.src`, url);
+        set(`${path}.type`, isVid ? "video" : "image");
+        if (get(`${path}.opacity`) == null) set(`${path}.opacity`, 0.5);
+        render();
+        toast(isVid ? "Video de fondo subido." : "Imagen de fondo subida.");
+      }
+      return;
+    }
+    if (a === "clear-bg") {
+      set(`${path}.src`, "");
+      set(`${path}.type`, "none");
+      render();
+      return;
+    }
     if (a === "clear") {
       set(path, "");
       render();
@@ -767,13 +956,17 @@
       if (!files.length) return;
       const s = ensureSection("galeria");
       s.images = s.images || [];
+      const up = state.gal.up;
+      const cat = (photoCats().get(norm(up.cat)) || uniqueLabels(PHOTO_CATEGORIES).get(norm(up.cat)) || up.cat || "").trim();
+      const album = (photoAlbums().get(norm(up.album)) || up.album || "").trim();
+      const date = up.date ? `${up.date}T12:00:00.000Z` : new Date().toISOString();
       let ok = 0;
       for (const [n, file] of files.entries()) {
         toast(`Subiendo foto ${n + 1} de ${files.length}…`, "warn", 3000);
         try {
           const blob = await compressImage(file, 1600);
           const url = await uploadBlob(blob, "image");
-          s.images.unshift({ image: url, title: "", description: "", date: new Date().toISOString(), category: "conciertos" });
+          s.images.unshift({ image: url, title: "", description: "", date, category: cat, album });
           ok++;
         } catch (err) {
           toast(`${file.name}: ${err.message}`, "err", 8000);
@@ -781,16 +974,46 @@
       }
       if (ok) {
         state.dirty.add("section:galeria");
-        toast(`${ok} foto${ok > 1 ? "s" : ""} subida${ok > 1 ? "s" : ""}. Agrega un título y guarda.`);
+        state.gal.q = "";
+        state.gal.cat = "";
+        state.gal.album = "";
+        state.gal.open = null;
+        toast(`${ok} foto${ok > 1 ? "s" : ""} subida${ok > 1 ? "s" : ""}. Agrega los títulos y guarda.`);
       }
+      render();
+      return;
+    }
+    if (a === "gal-toggle") {
+      state.gal.open = state.gal.open === i ? null : i;
+      galRefresh();
+      return;
+    }
+    if (a === "gal-more") {
+      state.gal.limit += 40;
+      galRefresh();
+      return;
+    }
+    if (a === "gal-remove") {
+      if (!confirm("¿Seguro que quieres borrar esta foto de la galería? Esta acción no se puede deshacer.")) return;
+      photoList().splice(i, 1);
+      state.gal.open = null;
+      markDirty("sections.galeria.images");
       render();
       return;
     }
     if (a === "add-disco") {
       const s = ensureSection("discografia");
       s.discos = s.discos || [];
-      s.discos.unshift({ titulo: "", año: String(new Date().getFullYear()), cover: "", plataformas: { spotify: "", youtube: "" } });
+      s.discos.unshift({ titulo: "", año: String(new Date().getFullYear()), cover: "", canciones: "", plataformas: { spotify: "", youtube: "" } });
       state.dirty.add("section:discografia");
+      render();
+      return;
+    }
+    if (a === "add-hito") {
+      const s = ensureSection("biografia");
+      s.hitos = s.hitos || [];
+      s.hitos.push({ anio: "", texto: "" });
+      state.dirty.add("section:biografia");
       render();
       return;
     }
@@ -811,7 +1034,7 @@
     }
     if (a === "add-directo") {
       const s = ensureSection("contacto");
-      (s.contacto_directo = s.contacto_directo || []).push({ tipo: "", valor: "" });
+      (s.contacto_directo = s.contacto_directo || []).push({ tipo: "Email", valor: "" });
       state.dirty.add("section:contacto");
       render();
       return;
@@ -852,8 +1075,43 @@
     const el = e.target.closest("[data-bind]");
     if (!el) return;
     handleInput(el);
+    // "Conciertos" y "conciertos" son lo mismo: se unifica con la primera escritura usada.
+    const gm = /^sections\.galeria\.images\.(\d+)\.(category|album)$/.exec(el.dataset.bind);
+    if (gm) {
+      const field = gm[2];
+      const known = uniqueLabels([
+        ...(field === "category" ? PHOTO_CATEGORIES : []),
+        ...photoList().filter((_, k) => k !== Number(gm[1])).map((x) => x[field]),
+      ]);
+      const canon = known.get(norm(el.value)) || el.value.trim();
+      if (canon !== el.value) {
+        el.value = canon;
+        set(el.dataset.bind, canon);
+      }
+    }
     // Cambiar el tipo de fondo o la visibilidad modifica lo que se muestra.
     if (/\.background\.type$/.test(el.dataset.bind)) render();
+  });
+  // Buscador, filtros y valores para las próximas subidas de la galería
+  function galInput(el) {
+    const k = el.dataset.gal;
+    if (k === "q") state.gal.q = el.value;
+    else if (k === "cat") state.gal.cat = el.value;
+    else if (k === "album") state.gal.album = el.value;
+    else if (k === "up-cat") return void (state.gal.up.cat = el.value);
+    else if (k === "up-album") return void (state.gal.up.album = el.value);
+    else if (k === "up-date") return void (state.gal.up.date = el.value);
+    state.gal.limit = 40;
+    state.gal.open = null;
+    galRefresh();
+  }
+  document.addEventListener("input", (e) => {
+    const el = e.target.closest("[data-gal]");
+    if (el) galInput(el);
+  });
+  document.addEventListener("change", (e) => {
+    const el = e.target.closest("[data-gal]");
+    if (el) galInput(el);
   });
   window.addEventListener("beforeunload", (e) => {
     if (state.dirty.size) {

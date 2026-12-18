@@ -1,13 +1,14 @@
 ---
 import { asset } from "../../lib/utils";
-// src/components/secciones/Discografia.astro
-import "/src/styles/discografia.css";
 
+// Discografía: las carátulas como piezas grandes en fila, sin tarjetas.
+// Al tocar una se abre una ventana con los reproductores (se cargan solo entonces).
 export interface Props {
   discos: {
     titulo: string;
     año: string;
     cover?: string;
+    canciones?: string;
     plataformas?: {
       spotify?: string;
       youtube?: string;
@@ -17,276 +18,809 @@ export interface Props {
   }[];
 }
 
-const { discos } = Astro.props;
+const { discos = [] } = Astro.props;
 
-// Función para extraer ID de Spotify
-const getSpotifyId = (url: string): string => {
-  const patterns = [
-    /album\/([a-zA-Z0-9]+)/,
-    /track\/([a-zA-Z0-9]+)/,
-    /playlist\/([a-zA-Z0-9]+)/,
-  ];
-
-  for (const pattern of patterns) {
-    const match = url.match(pattern);
-    if (match) return match[1];
-  }
-  return "";
+// Extrae el video (v=) y/o la lista de reproducción (list=) de un enlace de YouTube
+const getYoutube = (url: string): { id: string; list: string } | null => {
+  const id =
+    url.match(/(?:youtube\.com\/watch\?(?:[^#]*&)?v=|youtu\.be\/|youtube\.com\/embed\/|youtube\.com\/shorts\/)([a-zA-Z0-9_-]{11})/)?.[1] || "";
+  const list = url.match(/[?&]list=([a-zA-Z0-9_-]+)/)?.[1] || "";
+  return id || list ? { id, list } : null;
 };
 
-// Función para extraer ID de YouTube
-const getYoutubeId = (url: string): string => {
-  const patterns = [
-    /(?:youtube\.com\/watch\?v=|youtu\.be\/|youtube\.com\/embed\/)([a-zA-Z0-9_-]{11})/,
-    /youtube\.com\/shorts\/([a-zA-Z0-9_-]{11})/,
-  ];
+// Lista de canciones con tiempos: una por línea, "0:00 Título" (como los capítulos de YouTube)
+const parseTracks = (texto = ""): { t: number; label: string; titulo: string }[] =>
+  String(texto)
+    .split(/\r?\n/)
+    .map((l) => l.replace(/^\s*\[([^\]]+)\]\([^)]*\)/, "$1")) // acepta enlaces pegados: [01:19](https://…) Título
+    .map((l) => l.match(/^\s*(?:(\d{1,2}):)?(\d{1,2}):(\d{2})\s*[-–—.)]?\s*(.+?)\s*$/))
+    .filter((m): m is RegExpMatchArray => !!m)
+    .map((m) => {
+      const h = Number(m[1] || 0);
+      const min = Number(m[2]);
+      const s = Number(m[3]);
+      return {
+        t: h * 3600 + min * 60 + s,
+        label: h ? `${h}:${String(min).padStart(2, "0")}:${String(s).padStart(2, "0")}` : `${min}:${String(s).padStart(2, "0")}`,
+        titulo: m[4],
+      };
+    });
 
-  for (const pattern of patterns) {
-    const match = url.match(pattern);
-    if (match) return match[1];
-  }
-  return "";
-};
+// Lo más nuevo primero
+const ordenados = [...discos].sort((a, b) => String(b.año).localeCompare(String(a.año)));
 
-// Obtener años únicos para filtros
-const años = [...new Set(discos.map((disco) => disco.año))].sort().reverse();
-
-// Configuración de paginación
-const ITEMS_PER_PAGE = 8;
-const totalPages = Math.ceil(discos.length / ITEMS_PER_PAGE);
+const enlaces = (d: Props["discos"][number]) =>
+  [
+    d.plataformas?.spotify && { nombre: "Spotify", href: d.plataformas.spotify },
+    d.plataformas?.youtube && { nombre: "YouTube", href: d.plataformas.youtube },
+    d.plataformas?.apple && { nombre: "Apple Music", href: d.plataformas.apple },
+    d.plataformas?.deezer && { nombre: "Deezer", href: d.plataformas.deezer },
+  ].filter(Boolean) as { nombre: string; href: string }[];
 ---
 
-<div class="discografia-wrapper">
-  {/* Filtros por año - clases específicas */}
-  {
-    años.length > 0 && (
-      <div class="discografia-filtros" id="discografia-filtros">
-        <button
-          type="button"
-          class="discografia-filtro-btn active"
-          data-filter="all"
-        >
-          TODOS
-        </button>
-        {años.map((año) => (
-          <button
-            type="button"
-            class="discografia-filtro-btn"
-            data-filter={año}
-          >
-            {año}
-          </button>
-        ))}
-      </div>
-    )
-  }
-
-  {/* Controles de paginación */}
-  {
-    totalPages > 1 && (
-      <div class="paginacion-controls" id="paginacion-controls">
-        <button
-          type="button"
-          class="paginacion-btn"
-          id="pagina-anterior"
-          disabled
-        >
-          <span class="paginacion-icon">‹</span>
-        </button>
-        <span class="paginacion-info">
-          Página <span id="pagina-actual">1</span> de{" "}
-          <span id="total-paginas">{totalPages}</span>
-        </span>
-        <button type="button" class="paginacion-btn" id="pagina-siguiente">
-          <span class="paginacion-icon">›</span>
-        </button>
-      </div>
-    )
-  }
-
-  {/* Grid de discos */}
-  <div class="discografia-grid" id="discografia-grid">
+<div class="disc">
+  <ul class="disc-row">
     {
-      discos.map((disco, index) => (
-        <div
-          class="disco-card"
-          data-index={index}
-          data-año={disco.año}
-          style="display: none;"
-        >
-          {/* Carátula cuadrada */}
-          <div class="disco-cover">
-            {disco.cover ? (
-              <img src={`${asset(disco.cover)}`} alt={disco.titulo} class="cover-image" />
-            ) : (
-              <div class="cover-placeholder">
-                <span>{disco.titulo.charAt(0)}</span>
-              </div>
-            )}
-          </div>
+      ordenados.map((d, i) => {
+        const yt = d.plataformas?.youtube ? getYoutube(d.plataformas.youtube) : null;
+        const tracks = parseTracks(d.canciones);
+        const links = enlaces(d);
+        const escuchable = !!(yt || links.length);
+        return (
+          <li class="disc-item">
+            <button
+              type="button"
+              class="disc-open"
+              data-dialog={`disc-dialog-${i}`}
+              disabled={!escuchable}
+              aria-haspopup="dialog"
+              aria-label={`Escuchar ${d.titulo}`}
+            >
+              <span class="disc-art">
+                {d.cover ? (
+                  <img src={asset(d.cover)} alt={`Carátula de ${d.titulo}`} loading="lazy" decoding="async" />
+                ) : (
+                  <span class="disc-placeholder">{d.titulo.charAt(0)}</span>
+                )}
+              </span>
+              <span class="disc-year">{d.año}</span>
+              <span class="disc-title">{d.titulo}</span>
+            </button>
 
-          {/* Información del disco */}
-          <div class="disco-info">
-            <h3 class="disco-titulo">{disco.titulo}</h3>
-            <p class="disco-ano">{disco.año}</p>
-          </div>
+            <dialog class="disc-dialog" id={`disc-dialog-${i}`} aria-label={d.titulo}>
+              <div class="disc-dialog-box">
+                <button type="button" class="disc-close" aria-label="Cerrar">×</button>
+                <p class="disc-dialog-year">{d.año}</p>
+                <h3 class="disc-dialog-title">{d.titulo}</h3>
 
-          {/* Reproductores embebidos */}
-          <div class="reproductores">
-            {/* Reproductor de Spotify */}
-            {disco.plataformas?.spotify && (
-              <div class="reproductor-item">
-                <div class="reproductor-header">
-                  <span class="reproductor-label">Spotify</span>
-                </div>
-                <iframe
-                  src={`https://open.spotify.com/embed/album/${getSpotifyId(disco.plataformas.spotify)}`}
-                  width="100%"
-                  height="80"
-                  frameborder="0"
-                  allowtransparency="true"
-                  allow="encrypted-media"
-                  class="spotify-embed"
-                  title={`Reproductor de Spotify - ${disco.titulo}`}
-                />
-              </div>
-            )}
+                {yt && (
+                  <div class="disc-player" data-yt-id={yt.id} data-yt-list={yt.list}>
+                    <div class="disc-screen" style={yt.id ? `background-image:url(https://i.ytimg.com/vi/${yt.id}/hqdefault.jpg)` : undefined}>
+                      <span class="dp-loading">Cargando…</span>
+                      <div class="disc-yt" />
+                    </div>
+                    <div class="disc-controls">
+                      {yt.list && (
+                        <button type="button" class="dp-btn dp-prev" aria-label="Tema anterior">
+                          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 5h2v14H6zM20 5v14L9 12z" /></svg>
+                        </button>
+                      )}
+                      <button type="button" class="dp-btn dp-play" aria-label="Reproducir">
+                        <svg class="i-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5v15l13-7.5z" /></svg>
+                        <svg class="i-pause" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4h4v16H6zM14 4h4v16h-4z" /></svg>
+                      </button>
+                      {yt.list && (
+                        <button type="button" class="dp-btn dp-next" aria-label="Tema siguiente">
+                          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 5h2v14h-2zM4 5v14l11-7z" /></svg>
+                        </button>
+                      )}
+                      <span class="dp-time dp-cur">0:00</span>
+                      <input type="range" class="dp-range dp-seek" min="0" max="1000" value="0" aria-label="Progreso" />
+                      <span class="dp-time dp-dur">0:00</span>
+                      <button type="button" class="dp-btn dp-mute" aria-label="Silenciar">
+                        <svg class="i-vol" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9v6h4l5 4V5L7 9zM16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12" fill="none" stroke="currentColor" stroke-width="1.6" /></svg>
+                        <svg class="i-mute" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9v6h4l5 4V5L7 9zM16 9l5 6M21 9l-5 6" fill="none" stroke="currentColor" stroke-width="1.6" /></svg>
+                      </button>
+                      <input type="range" class="dp-range dp-vol" min="0" max="100" value="80" aria-label="Volumen" />
+                    </div>
+                    {tracks.length > 0 && (
+                      <ol class="dp-tracks" aria-label="Canciones">
+                        {tracks.map((tr, n) => (
+                          <li>
+                            <button type="button" class="dp-track" data-t={tr.t}>
+                              <span class="dp-track-n">{String(n + 1).padStart(2, "0")}</span>
+                              <span class="dp-track-title">{tr.titulo}</span>
+                              <span class="dp-track-time">{tr.label}</span>
+                            </button>
+                          </li>
+                        ))}
+                      </ol>
+                    )}
+                  </div>
+                )}
 
-            {/* Reproductor de YouTube */}
-            {disco.plataformas?.youtube && (
-              <div class="reproductor-item">
-                <div class="reproductor-header">
-                  <span class="reproductor-label">YouTube</span>
-                </div>
-                <iframe
-                  src={`https://www.youtube.com/embed/${getYoutubeId(disco.plataformas.youtube)}`}
-                  width="100%"
-                  height="120"
-                  frameborder="0"
-                  allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                  allowfullscreen
-                  class="youtube-embed"
-                  title={`Reproductor de YouTube - ${disco.titulo}`}
-                />
+                {links.length > 0 && (
+                  <ul class="disc-links">
+                    {links.map((l) => (
+                      <li>
+                        <a href={l.href} target="_blank" rel="noopener noreferrer">
+                          {l.nombre}
+                        </a>
+                      </li>
+                    ))}
+                  </ul>
+                )}
               </div>
-            )}
-          </div>
-        </div>
-      ))
+            </dialog>
+          </li>
+        );
+      })
     }
-  </div>
+  </ul>
 </div>
 
+<style>
+  .disc {
+    padding: clamp(1rem, 4vh, 2.5rem) 0 clamp(1.5rem, 5vh, 3rem);
+  }
+
+  /* ---------- Fila de carátulas ---------- */
+  .disc-row {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    justify-content: center;
+    flex-wrap: wrap;
+    gap: clamp(2rem, 5vw, 4.5rem);
+  }
+  .disc-item {
+    width: min(100%, 24rem);
+  }
+
+  .disc-open {
+    display: block;
+    width: 100%;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+  }
+  .disc-open:disabled {
+    cursor: default;
+  }
+
+  .disc-art {
+    position: relative;
+    display: block;
+    aspect-ratio: 1 / 1;
+    overflow: hidden;
+    background: #0a0a0a;
+    box-shadow: 0 28px 70px rgba(0, 0, 0, 0.75), 0 0 0 1px rgba(255, 255, 255, 0.06);
+    transition: transform 0.45s cubic-bezier(0.2, 0.7, 0.2, 1), box-shadow 0.45s ease;
+  }
+  .disc-art img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    transition: transform 0.8s cubic-bezier(0.2, 0.7, 0.2, 1), filter 0.45s ease;
+    filter: saturate(0.95) brightness(0.92);
+  }
+  .disc-placeholder {
+    display: grid;
+    place-items: center;
+    height: 100%;
+    font-family: "New Rocker", cursive;
+    font-size: 6rem;
+    color: rgba(255, 255, 255, 0.25);
+  }
+
+  /* Indicador de "Escuchar" que aparece al pasar el cursor */
+  .disc-play {
+    position: absolute;
+    inset: auto 0 0 0;
+    padding: 2.2rem 1rem 1rem;
+    text-align: center;
+    font-family: "Space Mono", ui-monospace, monospace;
+    font-size: 0.7rem;
+    letter-spacing: 0.4em;
+    padding-left: 1.4rem;
+    text-transform: uppercase;
+    color: #fff;
+    background: linear-gradient(to top, rgba(0, 0, 0, 0.85), rgba(0, 0, 0, 0));
+    opacity: 0;
+    transform: translateY(8px);
+    transition: opacity 0.35s ease, transform 0.35s ease;
+  }
+  .disc-open:not(:disabled):hover .disc-art,
+  .disc-open:not(:disabled):focus-visible .disc-art {
+    transform: translateY(-6px);
+    box-shadow: 0 38px 90px rgba(0, 0, 0, 0.85), 0 0 0 1px rgba(255, 255, 255, 0.28);
+  }
+  .disc-open:not(:disabled):hover img,
+  .disc-open:not(:disabled):focus-visible img {
+    transform: scale(1.04);
+    filter: saturate(1.05) brightness(1);
+  }
+  .disc-open:not(:disabled):hover .disc-play,
+  .disc-open:not(:disabled):focus-visible .disc-play {
+    opacity: 1;
+    transform: none;
+  }
+  .disc-open:focus-visible {
+    outline: 1px solid #fff;
+    outline-offset: 6px;
+  }
+
+  .disc-year,
+  .disc-title {
+    display: block;
+    font-family: "Space Mono", ui-monospace, monospace;
+    text-transform: uppercase;
+  }
+  .disc-year {
+    margin-top: 1.1rem;
+    font-size: 0.7rem;
+    letter-spacing: 0.4em;
+    color: rgba(255, 255, 255, 0.45);
+  }
+  .disc-title {
+    margin-top: 0.45rem;
+    font-size: 0.82rem;
+    line-height: 1.55;
+    letter-spacing: 0.14em;
+    color: #fff;
+  }
+
+  /* En móvil: se desliza de lado, una carátula a la vez */
+  @media (max-width: 640px) {
+    .disc-row {
+      flex-wrap: nowrap;
+      justify-content: flex-start;
+      overflow-x: auto;
+      scroll-snap-type: x mandatory;
+      gap: 1.25rem;
+      padding: 0 0 1.25rem;
+      margin: 0 -1rem;
+      padding-inline: 1rem;
+      scrollbar-width: none;
+    }
+    .disc-row::-webkit-scrollbar {
+      display: none;
+    }
+    .disc-item {
+      flex: 0 0 78%;
+      width: 78%;
+      scroll-snap-align: center;
+    }
+  }
+
+  /* ---------- Ventana con los reproductores ---------- */
+  .disc-dialog {
+    border: 0;
+    padding: 0;
+    background: transparent;
+    color: #fff;
+    width: min(92vw, 40rem);
+    max-height: 90vh;
+    margin: auto;
+    overflow: visible;
+  }
+  .disc-dialog::backdrop {
+    background: rgba(0, 0, 0, 0.88);
+    backdrop-filter: blur(6px);
+  }
+  .disc-dialog-box {
+    position: relative;
+    max-height: 90vh;
+    overflow-y: auto;
+    padding: clamp(1.5rem, 4vw, 2.5rem);
+    background: #0a0a0a;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+  }
+  .disc-close {
+    position: absolute;
+    top: 0.6rem;
+    right: 0.8rem;
+    width: 2.25rem;
+    height: 2.25rem;
+    border: 0;
+    background: none;
+    color: rgba(255, 255, 255, 0.7);
+    font-size: 1.75rem;
+    line-height: 1;
+    cursor: pointer;
+  }
+  .disc-close:hover {
+    color: #fff;
+  }
+  .disc-dialog-year {
+    margin: 0;
+    font-family: "Space Mono", ui-monospace, monospace;
+    font-size: 0.7rem;
+    letter-spacing: 0.4em;
+    color: rgba(255, 255, 255, 0.45);
+  }
+  .disc-dialog-title {
+    margin: 0.5rem 2rem 1.5rem 0;
+    font-family: "Space Mono", ui-monospace, monospace;
+    font-size: 1rem;
+    font-weight: 700;
+    letter-spacing: 0.14em;
+    line-height: 1.5;
+    text-transform: uppercase;
+  }
+  /* ---------- Reproductor propio (YouTube con controles del sitio) ---------- */
+  .disc-player {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+    min-width: 0;
+  }
+  .disc-screen {
+    position: relative;
+    aspect-ratio: 16 / 9;
+    background: #000 center / cover no-repeat;
+    border: 1px solid rgba(255, 255, 255, 0.1);
+  }
+  .dp-loading {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    font-family: "Space Mono", ui-monospace, monospace;
+    font-size: 0.7rem;
+    letter-spacing: 0.35em;
+    text-transform: uppercase;
+    color: #fff;
+    background: rgba(0, 0, 0, 0.55);
+    animation: dp-pulse 1.4s ease-in-out infinite;
+  }
+  .disc-player.is-ready .dp-loading {
+    display: none;
+  }
+  @keyframes dp-pulse {
+    50% {
+      opacity: 0.4;
+    }
+  }
+  .disc-screen :global(iframe) {
+    position: relative;
+    display: block;
+    width: 100%;
+    height: 100%;
+    border: 0;
+  }
+  .disc-controls {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    padding: 0.85rem 0 0;
+    font-family: "Space Mono", ui-monospace, monospace;
+  }
+  .dp-btn {
+    flex: none;
+    width: 2.25rem;
+    height: 2.25rem;
+    display: grid;
+    place-items: center;
+    padding: 0;
+    background: none;
+    border: 1px solid rgba(255, 255, 255, 0.35);
+    border-radius: 50%;
+    color: #fff;
+    cursor: pointer;
+    transition: background 0.2s ease, border-color 0.2s ease;
+  }
+  .dp-btn:hover {
+    background: rgba(255, 255, 255, 0.12);
+    border-color: #fff;
+  }
+  .dp-btn svg {
+    width: 1rem;
+    height: 1rem;
+    fill: currentColor;
+  }
+  .dp-prev,
+  .dp-next,
+  .dp-mute {
+    border-color: transparent;
+  }
+  .dp-play .i-pause,
+  .dp-play.is-playing .i-play,
+  .dp-mute .i-mute,
+  .dp-mute.is-muted .i-vol {
+    display: none;
+  }
+  .dp-play.is-playing .i-pause,
+  .dp-mute.is-muted .i-mute {
+    display: block;
+  }
+  .dp-time {
+    flex: none;
+    min-width: 2.6rem;
+    font-size: 0.68rem;
+    letter-spacing: 0.08em;
+    color: rgba(255, 255, 255, 0.6);
+    text-align: center;
+  }
+  .dp-range {
+    --fill: 0%;
+    flex: 1;
+    min-width: 0;
+    height: 1.25rem;
+    margin: 0;
+    background: transparent;
+    cursor: pointer;
+    -webkit-appearance: none;
+    appearance: none;
+  }
+  .dp-vol {
+    flex: none;
+    width: 4.5rem;
+  }
+  .dp-range::-webkit-slider-runnable-track {
+    height: 2px;
+    background: linear-gradient(90deg, #fff var(--fill), rgba(255, 255, 255, 0.25) var(--fill));
+  }
+  .dp-range::-moz-range-track {
+    height: 2px;
+    background: rgba(255, 255, 255, 0.25);
+  }
+  .dp-range::-moz-range-progress {
+    height: 2px;
+    background: #fff;
+  }
+  .dp-range::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    width: 11px;
+    height: 11px;
+    margin-top: -4.5px;
+    border-radius: 50%;
+    background: #fff;
+    border: 0;
+  }
+  .dp-range::-moz-range-thumb {
+    width: 11px;
+    height: 11px;
+    border-radius: 50%;
+    background: #fff;
+    border: 0;
+  }
+  /* Lista de canciones */
+  .dp-tracks {
+    list-style: none;
+    margin: 1.1rem 0 0;
+    padding: 0;
+    max-height: 13rem;
+    overflow-y: auto;
+    border-top: 1px solid rgba(255, 255, 255, 0.12);
+  }
+  .dp-track {
+    width: 100%;
+    display: grid;
+    grid-template-columns: 2rem minmax(0, 1fr) auto;
+    align-items: baseline;
+    gap: 0.75rem;
+    padding: 0.6rem 0.25rem;
+    background: none;
+    border: 0;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+    color: rgba(255, 255, 255, 0.6);
+    font-family: "Space Mono", ui-monospace, monospace;
+    font-size: 0.72rem;
+    letter-spacing: 0.1em;
+    text-align: left;
+    text-transform: uppercase;
+    cursor: pointer;
+    transition: color 0.2s ease, background 0.2s ease;
+  }
+  .dp-track:hover {
+    color: #fff;
+    background: rgba(255, 255, 255, 0.05);
+  }
+  .dp-track.is-active {
+    color: #fff;
+    background: rgba(255, 255, 255, 0.08);
+  }
+  .dp-track.is-active .dp-track-n::before {
+    content: "▶";
+    font-size: 0.6rem;
+  }
+  .dp-track.is-active .dp-track-n {
+    font-size: 0;
+  }
+  .dp-track-n {
+    color: rgba(255, 255, 255, 0.4);
+  }
+  .dp-track-time {
+    color: rgba(255, 255, 255, 0.5);
+    letter-spacing: 0.06em;
+  }
+
+  @media (max-width: 640px) {
+    .dp-vol {
+      display: none;
+    }
+  }
+  .disc-links {
+    list-style: none;
+    margin: 1.5rem 0 0;
+    padding: 0;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.6rem 1.75rem;
+  }
+  .disc-links a {
+    font-family: "Space Mono", ui-monospace, monospace;
+    font-size: 0.7rem;
+    letter-spacing: 0.3em;
+    text-transform: uppercase;
+    color: rgba(255, 255, 255, 0.6);
+    border-bottom: 1px solid rgba(255, 255, 255, 0.25);
+    padding-bottom: 0.2rem;
+    transition: color 0.25s ease, border-color 0.25s ease;
+  }
+  .disc-links a:hover {
+    color: #fff;
+    border-color: #fff;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .disc-art,
+    .disc-art img,
+    .disc-play {
+      transition: none;
+    }
+  }
+</style>
+
 <script>
-  (function () {
-    document.addEventListener("DOMContentLoaded", () => {
-      // Elementos específicos de discografía
-      const discoCards = document.querySelectorAll<HTMLElement>(".disco-card");
-      const filterButtons = document.querySelectorAll<HTMLElement>(
-        ".discografia-filtro-btn",
-      );
+  // Reproductor propio: usa la API de YouTube (el video se ve) con controles del sitio
+  let ytApi: Promise<any> | null = null;
+  function loadYT(): Promise<any> {
+    const w = window as any;
+    if (w.YT?.Player) return Promise.resolve(w.YT);
+    if (!ytApi) {
+      ytApi = new Promise((resolve) => {
+        const prev = w.onYouTubeIframeAPIReady;
+        w.onYouTubeIframeAPIReady = () => {
+          prev?.();
+          resolve(w.YT);
+        };
+        const s = document.createElement("script");
+        s.src = "https://www.youtube.com/iframe_api";
+        document.head.appendChild(s);
+      });
+    }
+    return ytApi;
+  }
 
-      // Elementos de paginación
-      const btnAnterior = document.getElementById("pagina-anterior");
-      const btnSiguiente = document.getElementById("pagina-siguiente");
-      const spanPaginaActual = document.getElementById("pagina-actual");
-      const spanTotalPaginas = document.getElementById("total-paginas");
+  const fmt = (s: number) => {
+    if (!isFinite(s) || s < 0) s = 0;
+    const m = Math.floor(s / 60);
+    return `${m}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
+  };
+  const setFill = (r: HTMLInputElement) => {
+    r.style.setProperty("--fill", `${(Number(r.value) / Number(r.max)) * 100}%`);
+  };
 
-      // Variables de estado
-      let currentPage = 1;
-      let allItems: HTMLElement[] = Array.from(discoCards);
-      let filteredItems: HTMLElement[] = [];
-      const ITEMS_PER_PAGE = 8;
+  function setupPlayer(root: HTMLElement) {
+    const q = <T extends Element>(sel: string) => root.querySelector(sel) as T;
+    let host = q<HTMLElement>(".disc-yt");
+    const btnPlay = q<HTMLButtonElement>(".dp-play");
+    const btnMute = q<HTMLButtonElement>(".dp-mute");
+    const seek = q<HTMLInputElement>(".dp-seek");
+    const vol = q<HTMLInputElement>(".dp-vol");
+    const cur = q<HTMLElement>(".dp-cur");
+    const dur = q<HTMLElement>(".dp-dur");
+    const prev = q<HTMLButtonElement>(".dp-prev");
+    const next = q<HTMLButtonElement>(".dp-next");
+    const tracks = Array.from(root.querySelectorAll<HTMLButtonElement>(".dp-track"));
+    const id = root.dataset.ytId || "";
+    const list = root.dataset.ytList || "";
 
-      // Función para actualizar la paginación
-      const updatePagination = () => {
-        if (!allItems.length) return;
+    let player: any = null;
+    let pending: number | null = null; // salto pedido antes de que el reproductor esté listo
+    let timer: number | undefined;
+    let dragging = false;
 
-        const totalPages = Math.ceil(filteredItems.length / ITEMS_PER_PAGE);
-
-        if (spanTotalPaginas)
-          spanTotalPaginas.textContent = String(totalPages || 1);
-        if (spanPaginaActual)
-          spanPaginaActual.textContent = String(currentPage);
-
-        if (btnAnterior) {
-          (btnAnterior as HTMLButtonElement).disabled =
-            currentPage === 1 || filteredItems.length === 0;
-        }
-        if (btnSiguiente) {
-          (btnSiguiente as HTMLButtonElement).disabled =
-            currentPage === totalPages || filteredItems.length === 0;
-        }
-
-        allItems.forEach((item) => (item.style.display = "none"));
-        if (filteredItems.length === 0) return;
-
-        const start = (currentPage - 1) * ITEMS_PER_PAGE;
-        const end = Math.min(start + ITEMS_PER_PAGE, filteredItems.length);
-
-        for (let i = start; i < end; i++) {
-          if (filteredItems[i]) filteredItems[i].style.display = "flex";
-        }
-      };
-
-      // Función para aplicar filtros
-      const applyFilter = (filterValue: string) => {
-        filteredItems = allItems.filter((item) =>
-          filterValue === "all" ? true : item.dataset.año === filterValue,
-        );
-        currentPage = 1;
-        updatePagination();
-      };
-
-      // Eventos de paginación
-      if (btnSiguiente) {
-        btnSiguiente.addEventListener("click", (e: MouseEvent) => {
-          e.preventDefault();
-          const totalPages = Math.ceil(filteredItems.length / ITEMS_PER_PAGE);
-          if (currentPage < totalPages) {
-            currentPage++;
-            updatePagination();
-          }
+    const tick = () => {
+      if (!player?.getCurrentTime) return;
+      const d = player.getDuration?.() || 0;
+      const c = player.getCurrentTime?.() || 0;
+      cur.textContent = fmt(c);
+      dur.textContent = fmt(d);
+      if (tracks.length) {
+        let active = -1;
+        tracks.forEach((b, i) => {
+          if (Number(b.dataset.t) <= c + 0.5) active = i;
         });
+        tracks.forEach((b, i) => b.classList.toggle("is-active", i === active));
       }
-
-      if (btnAnterior) {
-        btnAnterior.addEventListener("click", (e: MouseEvent) => {
-          e.preventDefault();
-          if (currentPage > 1) {
-            currentPage--;
-            updatePagination();
-          }
-        });
+      if (!dragging && d > 0) {
+        seek.value = String(Math.round((c / d) * 1000));
+        setFill(seek);
       }
+    };
 
-      // Filtros específicos de discografía
-      if (filterButtons.length) {
-        filterButtons.forEach((button) => {
-          button.addEventListener("click", function (e: MouseEvent) {
-            e.preventDefault();
+    const start = async () => {
+      const YT = await loadYT();
+      if (player) return;
+      player = new YT.Player(host, {
+        width: "100%",
+        height: "100%",
+        videoId: id || undefined,
+        playerVars: {
+          controls: 0,
+          modestbranding: 1,
+          rel: 0,
+          playsinline: 1,
+          disablekb: 1,
+          iv_load_policy: 3,
+          fs: 0,
+          ...(list ? { listType: "playlist", list } : {}),
+        },
+        events: {
+          onReady: (e: any) => {
+            root.classList.add("is-ready");
+            e.target.setVolume(Number(vol.value));
+            setFill(vol);
+            setFill(seek);
+            timer = window.setInterval(tick, 250);
+            if (pending !== null) {
+              e.target.seekTo(pending, true);
+              pending = null;
+            }
+            e.target.playVideo();
+          },
+          onStateChange: (e: any) => {
+            const playing = e.data === YT.PlayerState.PLAYING || e.data === YT.PlayerState.BUFFERING;
+            btnPlay.classList.toggle("is-playing", playing);
+            btnPlay.setAttribute("aria-label", playing ? "Pausar" : "Reproducir");
+            tick();
+          },
+        },
+      });
+    };
 
-            filterButtons.forEach((btn) => btn.classList.remove("active"));
-            this.classList.add("active");
-            applyFilter(this.dataset.filter || "all");
-          });
-        });
-
-        const todosBtn = Array.from(filterButtons).find(
-          (btn) => btn.dataset.filter === "all",
-        );
-        if (todosBtn) {
-          setTimeout(() => {
-            todosBtn.click();
-          }, 100);
-        } else {
-          filteredItems = allItems;
-          updatePagination();
-        }
-      } else {
-        filteredItems = allItems;
-        updatePagination();
-      }
+    btnPlay.addEventListener("click", () => {
+      if (!player?.getPlayerState) return;
+      const st = player.getPlayerState();
+      if (st === 1 || st === 3) player.pauseVideo();
+      else player.playVideo();
     });
-  })();
+    tracks.forEach((b) =>
+      b.addEventListener("click", () => {
+        if (!player?.seekTo) {
+          pending = Number(b.dataset.t); // se aplicará apenas cargue
+          tracks.forEach((x) => x.classList.toggle("is-active", x === b));
+          return;
+        }
+        const sec = Number(b.dataset.t);
+        // En el teléfono, saltar lejos con seekTo suele dejar el video cargando:
+        // recargar el video directamente en ese segundo es más fiable.
+        if (id && !list && player.loadVideoById) player.loadVideoById({ videoId: id, startSeconds: sec });
+        else {
+          player.seekTo(sec, true);
+          player.playVideo();
+        }
+        tick();
+      })
+    );
+    prev?.addEventListener("click", () => player?.previousVideo?.());
+    next?.addEventListener("click", () => player?.nextVideo?.());
+
+    seek.addEventListener("input", () => {
+      dragging = true;
+      setFill(seek);
+      const d = player?.getDuration?.() || 0;
+      cur.textContent = fmt((Number(seek.value) / 1000) * d);
+    });
+    seek.addEventListener("change", () => {
+      const d = player?.getDuration?.() || 0;
+      if (d > 0) {
+        const to = (Number(seek.value) / 1000) * d;
+        if (id && !list && player.loadVideoById) player.loadVideoById({ videoId: id, startSeconds: to });
+        else player.seekTo(to, true);
+      }
+      dragging = false;
+    });
+
+    vol.addEventListener("input", () => {
+      setFill(vol);
+      if (!player) return;
+      player.setVolume(Number(vol.value));
+      if (Number(vol.value) > 0 && player.isMuted()) player.unMute();
+      btnMute.classList.toggle("is-muted", Number(vol.value) === 0);
+    });
+    btnMute.addEventListener("click", () => {
+      if (!player) return;
+      const muted = player.isMuted();
+      if (muted) player.unMute();
+      else player.mute();
+      btnMute.classList.toggle("is-muted", !muted);
+    });
+
+    const stop = () => {
+      window.clearInterval(timer);
+      try {
+        player?.destroy();
+      } catch {}
+      player = null;
+      // Se recrea el contenedor (destroy() quita el elemento)
+      if (!root.querySelector(".disc-yt")) {
+        const fresh = document.createElement("div");
+        fresh.className = "disc-yt";
+        root.querySelector(".disc-screen")?.appendChild(fresh);
+      }
+      root.classList.remove("is-ready");
+      pending = null;
+      btnPlay.classList.remove("is-playing");
+      tracks.forEach((b) => b.classList.remove("is-active"));
+      seek.value = "0";
+      setFill(seek);
+      cur.textContent = "0:00";
+      dur.textContent = "0:00";
+    };
+
+    return {
+      start: () => {
+        // el contenedor puede haber sido recreado
+        host = root.querySelector(".disc-yt") as HTMLElement;
+        return start();
+      },
+      stop,
+    };
+  }
+
+  function initDiscografia() {
+    document.querySelectorAll<HTMLButtonElement>(".disc-open").forEach((btn) => {
+      if (btn.dataset.bound) return;
+      btn.dataset.bound = "1";
+
+      const dialog = document.getElementById(btn.dataset.dialog || "") as HTMLDialogElement | null;
+      if (!dialog) return;
+
+      const playerRoot = dialog.querySelector<HTMLElement>(".disc-player");
+      const controller = playerRoot ? setupPlayer(playerRoot) : null;
+
+      btn.addEventListener("click", () => {
+        dialog.showModal();
+        controller?.start();
+      });
+      dialog.querySelector(".disc-close")?.addEventListener("click", () => dialog.close());
+      dialog.addEventListener("click", (e) => {
+        // Clic fuera del recuadro = cerrar
+        if (e.target === dialog) dialog.close();
+      });
+      // Al cerrar se destruye el reproductor para que deje de sonar
+      dialog.addEventListener("close", () => controller?.stop());
+    });
+  }
+
+  // Precarga la API de YouTube cuando la sección está cerca, para que abrir un disco sea más rápido
+  function preloadYT() {
+    const sec = document.querySelector(".disc");
+    if (!sec || !("IntersectionObserver" in window)) return;
+    const io = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) {
+          loadYT();
+          io.disconnect();
+        }
+      },
+      { rootMargin: "800px 0px" }
+    );
+    io.observe(sec);
+  }
+
+  document.addEventListener("astro:page-load", () => {
+    initDiscografia();
+    preloadYT();
+  });
 </script>

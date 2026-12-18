@@ -1,199 +1,278 @@
 ---
 import { asset } from "../../lib/utils";
-// src/components/secciones/Biografia.astro
+
 export interface Props {
   body: string;
+  destacado?: string;
+  hitos?: { anio?: string; texto?: string }[];
   imagen?: string;
   imagen_titulo?: string;
-  imagen_posicion?: "izquierda" | "derecha" | "centro";
+  imagen_posicion?: "izquierda" | "derecha" | "centro" | "abajo";
 }
 
-const {
-  body,
-  imagen,
-  imagen_titulo = "LETAL en concierto",
-  imagen_posicion = "derecha",
-} = Astro.props;
+const { body, destacado = "", hitos = [], imagen, imagen_titulo = "", imagen_posicion = "derecha" } = Astro.props;
 
-// Dividir el texto en párrafos
-const parrafos = body.split("\n\n").filter((p) => p.trim() !== "");
+const parrafos = (body || "").split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean);
+const lista = (hitos || []).filter((h) => (h.anio || "").trim() || (h.texto || "").trim());
+const lado = imagen_posicion === "izquierda" ? "izq" : imagen_posicion === "centro" ? "centro" : imagen_posicion === "abajo" ? "abajo" : "der";
 ---
 
-<div class="biografia-wrapper">
-  {/* Contenedor flexible para imagen y texto */}
-  <div class="biografia-flex">
-    {/* Columna de texto (ocupa el espacio disponible) */}
-    <div class="biografia-texto-columna">
-      <div class="biografia-contenido">
-        <div class="biografia-texto-contenedor">
-          {parrafos.map((p) => <p class="biografia-parrafo">{p}</p>)}
-        </div>
-        <div class="biografia-divider"></div>
-      </div>
+<div class="bio">
+  {
+    lista.length > 0 && (
+      <ol class="bio-hitos" style={`--n:${lista.length}`}>
+        {lista.map((h) => (
+          <li class="bio-hito">
+            <span class="bio-hito-anio">{h.anio}</span>
+            <span class="bio-hito-texto">{h.texto}</span>
+          </li>
+        ))}
+      </ol>
+    )
+  }
+
+  <div class={`bio-grid bio-${lado} ${imagen ? "" : "bio-sinimg"}`}>
+    {
+      imagen && (
+        <figure class="bio-fig">
+          <button type="button" class="bio-zoom" data-src={asset(imagen)} data-alt={imagen_titulo || "Foto de la banda"} aria-label="Ampliar foto">
+            <img src={asset(imagen)} alt={imagen_titulo || "Foto de la banda"} loading="lazy" decoding="async" />
+          </button>
+          {imagen_titulo && <figcaption>{imagen_titulo}</figcaption>}
+        </figure>
+      )
+    }
+
+    <div class="bio-texto">
+      {destacado && <p class="bio-destacado">{destacado}</p>}
+      {parrafos.map((p) => <p class="bio-p">{p}</p>)}
     </div>
-
-    {/* Columna de imagen (solo si hay imagen y posición es derecha) */}
-    {
-      imagen && imagen_posicion === "derecha" && (
-        <div class="biografia-imagen-columna">
-          <div class="biografia-imagen-contenedor">
-            <img src={`${asset(imagen)}`} alt={imagen_titulo} class="biografia-img" />
-            {imagen_titulo && (
-              <p class="biografia-img-titulo">{imagen_titulo}</p>
-            )}
-          </div>
-        </div>
-      )
-    }
-
-    {/* Imagen centrada (ocupa todo el ancho) */}
-    {
-      imagen && imagen_posicion === "centro" && (
-        <div class="biografia-imagen-centro">
-          <img src={`${asset(imagen)}`} alt={imagen_titulo} class="biografia-img" />
-          {imagen_titulo && <p class="biografia-img-titulo">{imagen_titulo}</p>}
-        </div>
-      )
-    }
   </div>
+
+  <dialog class="bio-lightbox" aria-label="Foto ampliada">
+    <button type="button" class="bio-lightbox-close" aria-label="Cerrar">×</button>
+    <img src="" alt="" />
+  </dialog>
 </div>
 
 <style>
-  .biografia-wrapper {
-    max-width: 1980px;
+  .bio {
+    max-width: 1200px;
     margin: 0 auto;
-    padding: 2rem 1rem;
+    padding: 0.5rem 0.25rem 2rem;
   }
 
-  /* ===== CONTENEDOR FLEXIBLE ===== */
-  .biografia-flex {
-    display: flex;
-    flex-direction: row;
-    gap: 2rem;
-    align-items: flex-start;
+  /* ===== Hitos ===== */
+  .bio-hitos {
+    list-style: none;
+    margin: 0 0 3.5rem;
+    padding: 0;
+    display: grid;
+    grid-template-columns: repeat(var(--n), minmax(0, 1fr));
+    gap: 0;
+    border-top: 1px solid rgba(255, 255, 255, 0.25);
   }
-
-  /* ===== COLUMNA DE TEXTO ===== */
-  .biografia-texto-columna {
-    flex: 1;
-    min-width: 0; /* Evita desbordamiento */
-  }
-
-  .biografia-contenido {
-    background: rgba(20, 20, 20, 0.4);
-    backdrop-filter: blur(2px);
-    border-left: 3px solid #8b0000;
-    padding: 2rem;
+  .bio-hito {
     position: relative;
-    box-shadow: 0 10px 30px -10px rgba(0, 0, 0, 0.5);
+    padding: 1.25rem 1.25rem 0 0;
+  }
+  .bio-hito::before {
+    content: "";
+    position: absolute;
+    top: -5px;
+    left: 0;
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    background: #b3121d;
+    box-shadow: 0 0 0 4px rgba(179, 18, 29, 0.25);
+  }
+  .bio-hito-anio {
+    display: block;
+    font-family: "Space Mono", monospace;
+    font-weight: 700;
+    font-size: 1.6rem;
+    letter-spacing: 0.06em;
+    color: #fff;
+    text-shadow: 0 1px 12px rgba(0, 0, 0, 0.9);
+  }
+  .bio-hito-texto {
+    display: block;
+    margin-top: 0.4rem;
+    font-family: "Space Mono", monospace;
+    font-size: 0.8rem;
+    line-height: 1.5;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: rgba(255, 255, 255, 0.85);
+    text-shadow: 0 1px 10px rgba(0, 0, 0, 0.9);
   }
 
-  .biografia-texto-contenedor {
-    overflow: hidden;
+  /* ===== Cuerpo ===== */
+  .bio-grid {
+    display: grid;
+    gap: 3rem;
+    align-items: start;
+    grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
   }
+  .bio-grid.bio-der { grid-template-columns: minmax(0, 6fr) minmax(0, 5fr); }
+  .bio-grid.bio-der .bio-fig { order: 2; }
+  .bio-grid.bio-sinimg,
+  .bio-grid.bio-centro,
+  .bio-grid.bio-abajo { grid-template-columns: minmax(0, 1fr); }
+  .bio-grid.bio-abajo .bio-fig { order: 2; position: static; }
+  .bio-grid.bio-abajo .bio-zoom img { max-height: 70vh; }
+  .bio-grid.bio-sinimg .bio-texto,
+  .bio-grid.bio-centro .bio-texto { max-width: 46rem; }
 
-  .biografia-parrafo {
-    font-size: 1.1rem;
-    line-height: 1.8;
-    color: rgba(255, 255, 255, 0.9);
-    font-weight: 300;
-    margin-bottom: 1.5rem;
-    text-align: justify;
-  }
-
-  .biografia-parrafo:last-child {
-    margin-bottom: 0;
-  }
-
-  .biografia-divider {
-    margin-top: 2rem;
-    height: 2px;
-    width: 100px;
-    background: linear-gradient(90deg, transparent, #8b0000, transparent);
-    margin-left: 0;
-    margin-right: auto;
-  }
-
-  /* ===== COLUMNA DE IMAGEN ===== */
-  .biografia-imagen-columna {
-    width: 600px;
-    flex-shrink: 0;
-  }
-
-  .biografia-imagen-contenedor {
+  .bio-fig {
+    margin: 0;
     position: sticky;
-    top: 100px; /* La imagen se queda pegada al hacer scroll */
-    background: rgba(20, 20, 20, 0.4);
-    backdrop-filter: blur(2px);
-    padding: 1rem;
-    border: 1px solid rgba(255, 0, 0, 0.2);
-    box-shadow: 0 10px 30px -5px rgba(0, 0, 0, 0.5);
+    top: 6rem;
   }
-
-  .biografia-img {
+  .bio-grid.bio-centro .bio-fig { position: static; max-width: 40rem; }
+  .bio-zoom {
+    display: block;
+    width: 100%;
+    padding: 0;
+    border: 0;
+    background: none;
+    cursor: zoom-in;
+  }
+  .bio-zoom img {
+    display: block;
     width: 100%;
     height: auto;
-    display: block;
-    transition: transform 0.3s ease;
+    max-height: 80vh;
+    object-fit: cover;
   }
-
-  .biografia-img:hover {
-    transform: scale(1.02);
-  }
-
-  .biografia-img-titulo {
+  .bio-fig figcaption {
     margin-top: 0.75rem;
-    font-size: 0.85rem;
-    color: rgba(255, 255, 255, 0.6);
-    text-align: center;
-    font-style: italic;
+    font-family: "Space Mono", monospace;
+    font-size: 0.75rem;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: rgba(255, 255, 255, 0.7);
+    text-shadow: 0 1px 8px rgba(0, 0, 0, 0.9);
   }
 
-  /* ===== IMAGEN CENTRADA ===== */
-  .biografia-imagen-centro {
-    width: 100%;
-    margin-top: 2rem;
-    text-align: center;
+  .bio-texto {
+    position: relative;
+    isolation: isolate;
+    padding: 1.5rem 0.5rem 1.5rem 0;
   }
+  /* Fondo con bordes difuminados por todos lados (sin cortes) */
+  .bio-texto::before {
+    content: "";
+    position: absolute;
+    inset: 0 -1rem 0 -1.5rem;
+    z-index: -1;
+    border-radius: 2rem;
+    background: rgba(0, 0, 0, 0.62);
+    box-shadow: 0 0 3rem 2.5rem rgba(0, 0, 0, 0.62);
+    pointer-events: none;
+  }
+  .bio-destacado {
+    margin: 0 0 2rem;
+    font-size: clamp(1.4rem, 2.6vw, 2rem);
+    line-height: 1.35;
+    font-weight: 300;
+    color: #fff;
+    letter-spacing: -0.005em;
+    text-shadow: 0 1px 12px rgba(0, 0, 0, 0.8);
+  }
+  .bio-p {
+    margin: 0 0 1.4rem;
+    max-width: 65ch;
+    font-size: 1.05rem;
+    line-height: 1.8;
+    font-weight: 300;
+    text-align: left;
+    color: rgba(255, 255, 255, 0.95);
+    text-shadow: 0 1px 8px rgba(0, 0, 0, 0.95), 0 0 2px rgba(0, 0, 0, 0.8);
+  }
+  .bio-p:last-child { margin-bottom: 0; }
 
-  .biografia-imagen-centro .biografia-img {
-    max-width: 100%;
-    max-height: 400px;
+  /* ===== Lightbox ===== */
+  .bio-lightbox {
+    position: fixed;
+    inset: 0;
+    width: 100vw;
+    height: 100vh;
+    max-width: none;
+    max-height: none;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: rgba(0, 0, 0, 0.92);
+    color: #fff;
+  }
+  .bio-lightbox:not([open]) { display: none; }
+  .bio-lightbox[open] { display: grid; place-items: center; }
+  .bio-lightbox img {
+    max-width: min(94vw, 1100px);
+    max-height: 92vh;
     width: auto;
-    margin: 0 auto;
+    height: auto;
+    object-fit: contain;
+    cursor: zoom-out;
   }
-
-  /* ===== RESPONSIVE ===== */
-  @media (max-width: 900px) {
-    .biografia-flex {
-      flex-direction: column;
-    }
-
-    .biografia-imagen-columna {
-      width: 100%;
-      max-width: 400px;
-      margin: 0 auto;
-    }
-
-    .biografia-imagen-contenedor {
-      position: static;
-    }
+  .bio-lightbox-close {
+    position: absolute;
+    top: 1rem;
+    right: 1.25rem;
+    width: 2.75rem;
+    height: 2.75rem;
+    border: 1px solid rgba(255, 255, 255, 0.3);
+    border-radius: 999px;
+    background: rgba(0, 0, 0, 0.5);
+    color: #fff;
+    font-size: 1.6rem;
+    line-height: 1;
+    cursor: pointer;
   }
+  .bio-lightbox-close:hover { background: rgba(255, 255, 255, 0.15); }
 
-  @media (max-width: 768px) {
-    .biografia-contenido {
-      padding: 1.5rem;
+  /* ===== Móvil: foto primero, hitos en vertical ===== */
+  @media (max-width: 860px) {
+    .bio-hitos {
+      grid-template-columns: 1fr;
+      border-top: 0;
+      border-left: 1px solid rgba(255, 255, 255, 0.25);
+      margin-bottom: 2.5rem;
+      margin-left: 4px;
     }
-
-    .biografia-parrafo {
-      font-size: 1rem;
-      line-height: 1.6;
-    }
-  }
-
-  @media (max-width: 480px) {
-    .biografia-imagen-columna {
-      max-width: 100%;
-    }
+    .bio-hito { padding: 0 0 1.5rem 1.5rem; }
+    .bio-hito:last-child { padding-bottom: 0; }
+    .bio-hito::before { top: 6px; left: -5px; }
+    .bio-hito-anio { font-size: 1.3rem; }
+    .bio-grid,
+    .bio-grid.bio-der { grid-template-columns: minmax(0, 1fr); gap: 2rem; }
+    .bio-grid .bio-fig,
+    .bio-grid.bio-der .bio-fig { order: 0; position: static; }
+    .bio-grid.bio-abajo .bio-fig { order: 2; }
+    .bio-zoom img { max-height: 70vh; }
+    .bio-texto { padding: 1rem 0; }
+    .bio-texto::before { inset: 0 -0.75rem; }
+    .bio-p { font-size: 1rem; line-height: 1.7; }
   }
 </style>
+
+<script>
+  function initBiografiaLightbox() {
+    const dialog = document.querySelector<HTMLDialogElement>(".bio-lightbox");
+    if (!dialog || dialog.dataset.bound) return;
+    dialog.dataset.bound = "1";
+    const img = dialog.querySelector("img") as HTMLImageElement;
+    document.querySelectorAll<HTMLButtonElement>(".bio-zoom").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        img.src = btn.dataset.src || "";
+        img.alt = btn.dataset.alt || "";
+        dialog.showModal();
+      });
+    });
+    dialog.addEventListener("click", () => dialog.close());
+    dialog.addEventListener("close", () => img.removeAttribute("src"));
+  }
+  document.addEventListener("astro:page-load", initBiografiaLightbox);
+</script>

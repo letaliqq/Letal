@@ -7,23 +7,23 @@ const { title, description } = Astro.props;
 ---
 
 <!doctype html>
-<html lang="en">
+<html lang="es">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width" />
-<link rel="icon" type="image/svg+xml" href={`${import.meta.env.BASE_URL}Letal_Vector.png`} />
+<link rel="icon" type="image/png" sizes="64x64" href="/favicon.png" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <meta name="generator" content={Astro.generator} />
     <title>{title}</title>
     <meta name="description" content={description} />
 
-    {/* ===== FUENTES ===== */}
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    {/* Importamos Geist y New Rocker */}
-    <link
-      href="https://fonts.googleapis.com/css2?family=Geist:wght@100..900&family=New+Rocker&display=swap"
-      rel="stylesheet"
-    />
+    {/* Fuentes alojadas en el propio sitio (más rápido y sin pedir nada a Google) */}
+    <link rel="preload" as="font" type="font/woff2" href="/fonts/new-rocker-latin-400-normal.woff2" crossorigin />
+    <link rel="preload" as="font" type="font/woff2" href="/fonts/space-mono-latin-400-normal.woff2" crossorigin />
+    <meta property="og:title" content={title} />
+    <meta property="og:description" content={description} />
+    <meta property="og:type" content="website" />
+    <meta name="theme-color" content="#000000" />
 
     <ClientRouter />
     <LoadingIndicator color="#f4f4f5" height="2px" />

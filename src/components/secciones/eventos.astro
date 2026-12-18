@@ -7,373 +7,394 @@ export interface Props {
     lugar: string;
     flyer?: string;
     link?: string;
+    fecha_iso?: string;
   }[];
 }
 
 const { eventos } = Astro.props;
 
-// Configuración de paginación
-const ITEMS_PER_PAGE = 4;
-const totalPages = Math.ceil(eventos.length / ITEMS_PER_PAGE);
+// Un evento ya pasó si su fecha (YYYY-MM-DD) es anterior a hoy
+const hoy = new Date().toISOString().slice(0, 10);
+const yaPaso = (e: { fecha_iso?: string }) => !!e.fecha_iso && e.fecha_iso < hoy;
+
+const proximos = eventos.filter((e) => !yaPaso(e));
+const pasados = eventos.filter((e) => yaPaso(e));
 ---
 
-<div class="eventos-wrapper">
-  {/* Controles de paginación */}
+<div class="ev-wrapper">
   {
-    totalPages > 1 && (
-      <div class="paginacion-controls" id="eventos-paginacion">
-        <button
-          type="button"
-          class="paginacion-btn"
-          id="eventos-pagina-anterior"
-          disabled
-        >
-          <span class="paginacion-icon">‹</span>
-        </button>
-        <span class="paginacion-info">
-          Página <span id="eventos-pagina-actual">1</span> de{" "}
-          <span id="eventos-total-paginas">{totalPages}</span>
-        </span>
-        <button
-          type="button"
-          class="paginacion-btn"
-          id="eventos-pagina-siguiente"
-        >
-          <span class="paginacion-icon">›</span>
-        </button>
+    proximos.length > 0 ? (
+      <div class="ev-row">
+        {proximos.map((e) => (
+          <article class="ev-item">
+            {e.flyer ? (
+              <button type="button" class="ev-zoom" data-src={asset(e.flyer)} data-alt={`Flyer para ${e.lugar}`} aria-label={`Ver flyer de ${e.lugar}`}>
+                <img src={asset(e.flyer)} alt={`Flyer para ${e.lugar}`} class="ev-flyer" loading="lazy" decoding="async" />
+              </button>
+            ) : (
+              <div class="ev-flyer ev-flyer-empty" aria-hidden="true">{e.lugar.charAt(0)}</div>
+            )}
+            <p class="ev-date">{e.fecha}</p>
+            <h3 class="ev-venue">{e.lugar}</h3>
+            {e.link ? (
+              <a href={e.link} target="_blank" rel="noopener noreferrer" class="ev-link">
+                Comprar boletos <span aria-hidden="true">→</span>
+              </a>
+            ) : (
+              <span class="ev-link ev-link-off">Próximamente</span>
+            )}
+          </article>
+        ))}
       </div>
+    ) : (
+      <p class="ev-empty">Pronto anunciaremos nuevas fechas.</p>
     )
   }
 
-  <div class="eventos-grid" id="eventos-grid">
-    {
-      eventos.map((e, index) => (
-        <div class="event-card group" data-index={index} style="display: none;">
-          {/* Flyer del evento (si existe) */}
-          {e.flyer && (
-            <div class="event-flyer">
-             <img src={`${asset(e.flyer)}`} alt={`Flyer para ${e.lugar}`} class="flyer-image" />
-            </div>
-          )}
-
-          <div class="event-content">
-            <div class="event-date">{e.fecha}</div>
-            <div class="event-venue">{e.lugar}</div>
-            <div class="event-divider" />
-
-            {e.link ? (
-              <a
-                href={e.link}
-                target="_blank"
-                rel="noopener noreferrer"
-                class="event-link"
-              >
-                COMPRAR BOLETOS
-                <span class="event-arrow">→</span>
-              </a>
-            ) : (
-              <span class="event-link disabled">PRÓXIMAMENTE</span>
-            )}
-          </div>
+  {
+    pasados.length > 0 && (
+      <details class="ev-past">
+        <summary>
+          <span>Eventos anteriores</span>
+          <span class="ev-count">{pasados.length}</span>
+          <span class="ev-chevron" aria-hidden="true" />
+        </summary>
+        <div class="ev-past-grid">
+          {pasados.map((e) => (
+            <article class="ev-past-item">
+              {e.flyer ? (
+                <button type="button" class="ev-zoom" data-src={asset(e.flyer)} data-alt={`Flyer de ${e.lugar}`} aria-label={`Ver flyer de ${e.lugar}`}>
+                  <img src={asset(e.flyer)} alt={`Flyer de ${e.lugar}`} loading="lazy" decoding="async" />
+                </button>
+              ) : (
+                <div class="ev-past-empty" aria-hidden="true">{e.lugar.charAt(0)}</div>
+              )}
+              <p class="ev-past-date">{e.fecha}</p>
+              <h4 class="ev-past-venue">{e.lugar}</h4>
+            </article>
+          ))}
         </div>
-      ))
-    }
-  </div>
+      </details>
+    )
+  }
+
+  <dialog class="ev-lightbox" aria-label="Flyer ampliado">
+    <button type="button" class="ev-lightbox-close" aria-label="Cerrar">×</button>
+    <img src="" alt="" />
+  </dialog>
 </div>
 
 <style>
-  .eventos-wrapper {
+  .ev-wrapper {
     width: 100%;
     max-width: 1200px;
     margin: 0 auto;
-    padding: 1rem;
   }
 
-  /* ===== PAGINACIÓN ===== */
-  .paginacion-controls {
+  /* ===== PRÓXIMOS: flyers grandes en fila ===== */
+  .ev-row {
     display: flex;
+    flex-wrap: wrap;
     justify-content: center;
-    align-items: center;
-    gap: 1.5rem;
-    margin: 2rem 0;
+    gap: clamp(2rem, 5vw, 4.5rem);
   }
 
-  .paginacion-btn {
-    background: transparent;
-    color: white;
-    width: 44px;
-    height: 44px;
-    border-radius: 50%;
+  .ev-item {
+    width: min(100%, 24rem);
     display: flex;
-    align-items: center;
-    justify-content: center;
-    cursor: pointer;
-    transition: all 0.3s ease;
+    flex-direction: column;
+  }
+
+  .ev-zoom {
+    display: block;
+    width: 100%;
     padding: 0;
-    border: none;
+    border: 0;
+    background: none;
+    cursor: zoom-in;
+    color: inherit;
   }
 
-  .paginacion-icon {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    font-size: 2rem;
-    line-height: 1;
+  .ev-flyer {
+    display: block;
+    width: 100%;
+    height: auto;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    background: #0a0a0a;
+    transition: transform 0.45s ease, box-shadow 0.45s ease;
   }
 
-  .paginacion-btn:hover:not(:disabled) {
-    transform: scale(1.1);
-  }
-
-  .paginacion-btn:disabled {
-    opacity: 0.3;
-    cursor: not-allowed;
-  }
-
-  .paginacion-info {
-    color: rgba(255, 255, 255, 0.7);
-    font-size: 1rem;
-    min-width: 140px;
-    text-align: center;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: 4px;
-  }
-
-  .paginacion-info span {
-    color: white;
-    font-weight: bold;
-    min-width: 24px;
-  }
-
-  /* ===== GRID DE EVENTOS ===== */
-  .eventos-grid {
+  .ev-flyer-empty {
+    aspect-ratio: 3 / 4;
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
-    gap: 1.5rem;
-    justify-content: center;
+    place-items: center;
+    font-size: 4rem;
+    color: rgba(255, 255, 255, 0.25);
   }
 
-  /* Centrar cuando hay menos de 4 */
-  .eventos-grid:has(> :last-child:nth-child(1)),
-  .eventos-grid:has(> :last-child:nth-child(2)),
-  .eventos-grid:has(> :last-child:nth-child(3)) {
-    grid-template-columns: repeat(auto-fit, minmax(280px, 350px));
-    justify-content: center;
+  .ev-item:hover .ev-flyer {
+    transform: translateY(-6px);
+    box-shadow: 0 18px 40px rgba(0, 0, 0, 0.6);
   }
 
-  /* ===== TARJETA DE EVENTO ===== */
-  .event-card {
-    border: 1px solid rgba(255, 255, 255, 0.1);
-    transition: all 0.3s ease;
-    backdrop-filter: blur(5px);
-    background-color: rgba(0, 0, 0, 0.3);
-    width: 100%;
-    height: 100%;
-    display: flex;
-    flex-direction: column;
-    overflow: hidden;
+  .ev-date,
+  .ev-venue,
+  .ev-link {
+    font-family: "Space Mono", ui-monospace, monospace;
   }
 
-  .event-card:hover {
-    border-color: rgba(255, 0, 0, 0.3);
-    background-color: rgba(0, 0, 0, 0.5);
-    transform: translateY(-4px);
-    box-shadow: 0 10px 20px rgba(0, 0, 0, 0.3);
-  }
-
-  /* ===== FLYER ===== */
-  .event-flyer {
-    width: 100%;
-    aspect-ratio: 1 / 1;
-    overflow: hidden;
-    border-bottom: 1px solid rgba(255, 255, 255, 0.1);
-  }
-
-  .flyer-image {
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
-    transition: transform 0.5s ease;
-  }
-
-  .event-card:hover .flyer-image {
-    transform: scale(1.05);
-  }
-
-  /* ===== CONTENIDO ===== */
-  .event-content {
-    padding: 1.5rem;
-    display: flex;
-    flex-direction: column;
-    flex: 1;
-  }
-
-  .event-date {
-    font-size: 0.8rem;
-    color: #9ca3af;
-    letter-spacing: 0.1em;
-    margin-bottom: 0.75rem;
+  .ev-date {
+    margin: 1.1rem 0 0.35rem;
+    font-size: 0.7rem;
+    letter-spacing: 0.4em;
     text-transform: uppercase;
+    color: rgba(255, 255, 255, 0.5);
   }
 
-  .event-venue {
-    font-size: 1.5rem;
-    font-weight: 900;
-    margin-bottom: 1rem;
-    line-height: 1.2;
-    color: white;
-  }
-
-  .event-divider {
-    height: 2px;
-    width: 3rem;
-    background: linear-gradient(90deg, #8b0000, transparent);
-    margin-bottom: 1rem;
-    transition: width 0.3s ease;
-  }
-
-  .event-card:hover .event-divider {
-    width: 5rem;
-  }
-
-  .event-link {
-    display: inline-flex;
-    align-items: center;
-    font-size: 0.8rem;
+  .ev-venue {
+    margin: 0 0 0.9rem;
+    font-size: 0.95rem;
+    font-weight: 700;
+    letter-spacing: 0.12em;
     text-transform: uppercase;
-    letter-spacing: 0.1em;
-    color: #9ca3af;
-    transition: color 0.3s ease;
-    margin-top: auto;
+    line-height: 1.4;
+    color: #fff;
+  }
+
+  .ev-link {
+    align-self: flex-start;
+    font-size: 0.7rem;
+    letter-spacing: 0.25em;
+    text-transform: uppercase;
+    color: #fff;
     text-decoration: none;
+    padding-bottom: 0.2rem;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.5);
+    transition: border-color 0.25s ease, letter-spacing 0.25s ease;
   }
 
-  .event-link:hover {
-    color: white;
+  .ev-link:hover {
+    border-color: #fff;
+    letter-spacing: 0.32em;
   }
 
-  .event-link.disabled {
-    opacity: 0.5;
-    cursor: not-allowed;
+  .ev-link-off {
+    color: rgba(255, 255, 255, 0.45);
+    border-bottom-color: transparent;
+    cursor: default;
   }
 
-  .event-arrow {
-    margin-left: 0.5rem;
-    font-size: 1.2rem;
-    display: inline-block;
+  .ev-link-off:hover {
+    letter-spacing: 0.25em;
+    border-color: transparent;
+  }
+
+  .ev-empty {
+    text-align: center;
+    font-family: "Space Mono", ui-monospace, monospace;
+    font-size: 0.8rem;
+    letter-spacing: 0.3em;
+    text-transform: uppercase;
+    color: rgba(255, 255, 255, 0.5);
+    padding: 3rem 0;
+  }
+
+  /* ===== ANTERIORES: archivo desplegable ===== */
+  .ev-past {
+    margin-top: clamp(3rem, 6vw, 5rem);
+    border-top: 1px solid rgba(255, 255, 255, 0.15);
+  }
+
+  .ev-past summary {
+    list-style: none;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.9rem;
+    padding: 1.4rem 0;
+    font-family: "Space Mono", ui-monospace, monospace;
+    font-size: 0.75rem;
+    letter-spacing: 0.4em;
+    text-transform: uppercase;
+    color: rgba(255, 255, 255, 0.7);
+    transition: color 0.25s ease;
+    user-select: none;
+  }
+
+  .ev-past summary::-webkit-details-marker {
+    display: none;
+  }
+
+  .ev-past summary:hover,
+  .ev-past[open] summary {
+    color: #fff;
+  }
+
+  .ev-count {
+    border: 1px solid rgba(255, 255, 255, 0.35);
+    border-radius: 999px;
+    padding: 0.05rem 0.6rem;
+    letter-spacing: 0.1em;
+    font-size: 0.7rem;
+  }
+
+  .ev-chevron {
+    width: 0.55rem;
+    height: 0.55rem;
+    border-right: 1px solid currentColor;
+    border-bottom: 1px solid currentColor;
+    transform: rotate(45deg) translateY(-2px);
     transition: transform 0.3s ease;
   }
 
-  .event-card:hover .event-arrow {
-    transform: translateX(0.5rem);
+  .ev-past[open] .ev-chevron {
+    transform: rotate(-135deg) translateY(-2px);
   }
 
-  /* ===== RESPONSIVE ===== */
-  @media (max-width: 768px) {
-    .event-venue {
-      font-size: 1.25rem;
-    }
+  .ev-past-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr));
+    gap: 1.75rem;
+    padding: 1rem 0 0.5rem;
+    animation: ev-fade 0.4s ease;
+  }
 
-    .eventos-grid {
-      grid-template-columns: 1fr;
+  @keyframes ev-fade {
+    from {
+      opacity: 0;
+      transform: translateY(-6px);
     }
-
-    .paginacion-controls {
-      gap: 1rem;
+    to {
+      opacity: 1;
+      transform: none;
     }
   }
 
-  @media (max-width: 480px) {
-    .event-content {
-      padding: 1rem;
-    }
+  .ev-past-item img,
+  .ev-past-empty {
+    display: block;
+    width: 100%;
+    aspect-ratio: 3 / 4;
+    object-fit: cover;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    filter: grayscale(1) brightness(0.7);
+    transition: filter 0.3s ease;
+  }
 
-    .event-date {
-      font-size: 0.7rem;
-    }
+  .ev-past-empty {
+    display: grid;
+    place-items: center;
+    font-size: 2.5rem;
+    color: rgba(255, 255, 255, 0.25);
+    background: #0a0a0a;
+  }
 
-    .paginacion-btn {
-      width: 40px;
-      height: 40px;
-    }
+  .ev-past-item:hover img {
+    filter: grayscale(0) brightness(0.9);
+  }
 
-    .paginacion-icon {
-      font-size: 1.8rem;
-    }
+  .ev-past-date,
+  .ev-past-venue {
+    font-family: "Space Mono", ui-monospace, monospace;
+    text-transform: uppercase;
+    margin: 0;
+  }
 
-    .paginacion-info {
-      font-size: 0.9rem;
-      min-width: 120px;
+  .ev-past-date {
+    margin-top: 0.7rem;
+    font-size: 0.6rem;
+    letter-spacing: 0.3em;
+    color: rgba(255, 255, 255, 0.45);
+  }
+
+  .ev-past-venue {
+    margin-top: 0.25rem;
+    font-size: 0.72rem;
+    font-weight: 700;
+    letter-spacing: 0.1em;
+    line-height: 1.4;
+    color: rgba(255, 255, 255, 0.8);
+  }
+
+  /* ===== VISOR DE IMAGEN ===== */
+  .ev-lightbox {
+    position: fixed;
+    inset: 0;
+    width: 100vw;
+    height: 100vh;
+    max-width: none;
+    max-height: none;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: rgba(0, 0, 0, 0.92);
+    color: #fff;
+  }
+
+  .ev-lightbox:not([open]) {
+    display: none;
+  }
+
+  .ev-lightbox[open] {
+    display: grid;
+    place-items: center;
+  }
+
+  .ev-lightbox img {
+    max-width: min(94vw, 1100px);
+    max-height: 92vh;
+    width: auto;
+    height: auto;
+    object-fit: contain;
+    cursor: zoom-out;
+  }
+
+  .ev-lightbox-close {
+    position: absolute;
+    top: 1rem;
+    right: 1.25rem;
+    background: none;
+    border: 0;
+    color: #fff;
+    font-size: 2.2rem;
+    line-height: 1;
+    cursor: pointer;
+    opacity: 0.8;
+  }
+
+  .ev-lightbox-close:hover {
+    opacity: 1;
+  }
+
+  @media (max-width: 640px) {
+    .ev-past-grid {
+      grid-template-columns: repeat(2, 1fr);
+      gap: 1.25rem;
     }
   }
 </style>
 
 <script>
-  (function () {
-    document.addEventListener("DOMContentLoaded", () => {
-      const eventosCards =
-        document.querySelectorAll<HTMLElement>(".event-card");
-      const btnAnterior = document.getElementById("eventos-pagina-anterior");
-      const btnSiguiente = document.getElementById("eventos-pagina-siguiente");
-      const spanPaginaActual = document.getElementById("eventos-pagina-actual");
-      const spanTotalPaginas = document.getElementById("eventos-total-paginas");
+  function initEventosLightbox() {
+    const dialog = document.querySelector<HTMLDialogElement>(".ev-lightbox");
+    if (!dialog || dialog.dataset.bound) return;
+    dialog.dataset.bound = "1";
+    const img = dialog.querySelector("img") as HTMLImageElement;
 
-      let currentPage = 1;
-      let allItems: HTMLElement[] = Array.from(eventosCards);
-      const ITEMS_PER_PAGE = 4;
-
-      const updatePagination = () => {
-        const totalPages = Math.ceil(allItems.length / ITEMS_PER_PAGE);
-
-        if (spanTotalPaginas)
-          spanTotalPaginas.textContent = String(totalPages || 1);
-        if (spanPaginaActual)
-          spanPaginaActual.textContent = String(currentPage);
-
-        if (btnAnterior) {
-          (btnAnterior as HTMLButtonElement).disabled =
-            currentPage === 1 || allItems.length === 0;
-        }
-        if (btnSiguiente) {
-          (btnSiguiente as HTMLButtonElement).disabled =
-            currentPage === totalPages || allItems.length === 0;
-        }
-
-        allItems.forEach((item) => (item.style.display = "none"));
-
-        const start = (currentPage - 1) * ITEMS_PER_PAGE;
-        const end = Math.min(start + ITEMS_PER_PAGE, allItems.length);
-
-        for (let i = start; i < end; i++) {
-          if (allItems[i]) allItems[i].style.display = "flex";
-        }
-      };
-
-      if (btnSiguiente) {
-        btnSiguiente.addEventListener("click", (e: MouseEvent) => {
-          e.preventDefault();
-          const totalPages = Math.ceil(allItems.length / ITEMS_PER_PAGE);
-          if (currentPage < totalPages) {
-            currentPage++;
-            updatePagination();
-          }
-        });
-      }
-
-      if (btnAnterior) {
-        btnAnterior.addEventListener("click", (e: MouseEvent) => {
-          e.preventDefault();
-          if (currentPage > 1) {
-            currentPage--;
-            updatePagination();
-          }
-        });
-      }
-
-      // Inicializar
-      updatePagination();
+    document.querySelectorAll<HTMLButtonElement>(".ev-zoom").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        img.src = btn.dataset.src || "";
+        img.alt = btn.dataset.alt || "";
+        dialog.showModal();
+      });
     });
-  })();
+
+    const close = () => dialog.close();
+    dialog.addEventListener("click", close); // clic en cualquier parte cierra
+    dialog.addEventListener("close", () => {
+      img.removeAttribute("src");
+    });
+  }
+  document.addEventListener("astro:page-load", initEventosLightbox);
 </script>

@@ -1,0 +1,278 @@
+---
+import { ICON_PATHS, STROKE_ICONS, type Social } from "../lib/social";
+
+interface Props {
+  items: { id: string; label: string }[];
+  socials?: Social[];
+}
+
+const { items, socials = [] } = Astro.props;
+---
+
+{/* Carril izquierdo: una línea fina con un punto por sección */}
+<nav class="rail-nav" aria-label="Secciones de la página">
+  <span class="rail-line" aria-hidden="true"><span class="rail-fill"></span></span>
+  <ul>
+    {
+      items.map((it) => (
+        <li>
+          <a href={`#${it.id}`} class="rail-dot" data-target={it.id} aria-label={it.label}>
+            <span class="rail-dot-mark"></span>
+            <span class="rail-dot-label">{it.label}</span>
+          </a>
+        </li>
+      ))
+    }
+  </ul>
+</nav>
+
+{/* Carril derecho: redes (solo en pantallas anchas; en móvil van dentro de la portada) */}
+{
+  socials.length > 0 && (
+    <aside class="rail-social" aria-label="Redes sociales">
+      <span class="rail-social-line" aria-hidden="true" />
+      <ul>
+        {socials.map((s) => (
+          <li>
+            <a
+              href={s.href}
+              class="social-btn"
+              aria-label={s.label}
+              title={s.label}
+              target={s.href.startsWith("mailto:") ? undefined : "_blank"}
+              rel="noopener noreferrer"
+            >
+              <svg
+                viewBox="0 0 24 24"
+                aria-hidden="true"
+                fill={STROKE_ICONS.has(s.icon) ? "none" : "currentColor"}
+                stroke={STROKE_ICONS.has(s.icon) ? "currentColor" : "none"}
+                stroke-width="1.8"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              >
+                <path d={ICON_PATHS[s.icon]} />
+              </svg>
+            </a>
+          </li>
+        ))}
+      </ul>
+    </aside>
+  )
+}
+
+<style is:global>
+  :root {
+    --rail-ink: rgba(255, 255, 255, 0.9);
+    --rail-dim: rgba(255, 255, 255, 0.28);
+  }
+
+  /* ---------- Izquierda: progreso por secciones ---------- */
+  .rail-nav {
+    position: fixed;
+    z-index: 40;
+    left: 0.35rem;
+    top: 50%;
+    transform: translateY(-50%);
+    padding: 0;
+  }
+  .rail-nav ul {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 0.6rem;
+    position: relative;
+  }
+  .rail-line {
+    position: absolute;
+    left: 50%;
+    top: 14px;
+    bottom: 14px;
+    width: 1px;
+    margin-left: -0.5px;
+    background: var(--rail-dim);
+    pointer-events: none;
+  }
+  .rail-fill {
+    display: block;
+    width: 100%;
+    height: 0;
+    background: var(--rail-ink);
+    transition: height 0.15s linear;
+  }
+  .rail-dot {
+    position: relative;
+    display: grid;
+    place-items: center;
+    width: 28px; /* zona táctil cómoda */
+    height: 28px;
+    color: var(--rail-ink);
+  }
+  .rail-dot-mark {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: #fff;
+    opacity: 0.55;
+    box-shadow: 0 0 0 3px rgba(0, 0, 0, 0.55);
+    transition: transform 0.25s ease, opacity 0.25s ease;
+  }
+  .rail-dot:hover .rail-dot-mark,
+  .rail-dot:focus-visible .rail-dot-mark {
+    opacity: 1;
+    transform: scale(1.35);
+  }
+  .rail-dot.is-active .rail-dot-mark {
+    opacity: 1;
+    transform: scale(1.6);
+  }
+  .rail-dot-label {
+    position: absolute;
+    left: 34px;
+    top: 50%;
+    transform: translate(-6px, -50%);
+    font-family: "Space Mono", ui-monospace, monospace;
+    font-size: 0.68rem;
+    letter-spacing: 0.28em;
+    text-transform: uppercase;
+    white-space: nowrap;
+    color: #fff;
+    text-shadow: 0 1px 8px rgba(0, 0, 0, 0.9);
+    background: rgba(0, 0, 0, 0.72);
+    padding: 0.3rem 0.55rem 0.3rem 0.8rem;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.25s ease, transform 0.25s ease;
+  }
+  .rail-dot:hover .rail-dot-label,
+  .rail-dot:focus-visible .rail-dot-label {
+    opacity: 1;
+    transform: translate(0, -50%);
+  }
+  /* En móvil solo se ven los puntos (las etiquetas taparían el logo) */
+  @media (max-width: 767px) {
+    .rail-dot-label {
+      display: none;
+    }
+  }
+  @media (min-width: 768px) {
+    .rail-nav {
+      left: 1.25rem;
+    }
+    .rail-dot-mark {
+      width: 8px;
+      height: 8px;
+    }
+  }
+
+  /* ---------- Derecha: redes ---------- */
+  .rail-social {
+    display: none;
+  }
+  @media (min-width: 768px) {
+    .rail-social {
+      display: block;
+      position: fixed;
+      z-index: 40;
+      right: 1.25rem;
+      top: 1.75rem;
+    }
+    .rail-social ul {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 1.1rem;
+      position: relative;
+    }
+    .rail-social-line {
+      position: absolute;
+      left: 50%;
+      top: 18px;
+      bottom: 18px;
+      width: 1px;
+      margin-left: -0.5px;
+      background: var(--rail-dim);
+      pointer-events: none;
+    }
+  }
+
+  .social-btn {
+    position: relative;
+    display: grid;
+    place-items: center;
+    width: 36px;
+    height: 36px;
+    border-radius: 50%;
+    color: #fff;
+    background: rgba(10, 10, 10, 0.55);
+    border: 1px solid rgba(255, 255, 255, 0.35);
+    backdrop-filter: blur(4px);
+    transition: background 0.25s ease, color 0.25s ease, transform 0.25s ease, border-color 0.25s ease;
+  }
+  .social-btn svg {
+    width: 16px;
+    height: 16px;
+  }
+  .social-btn:hover,
+  .social-btn:focus-visible {
+    background: #fff;
+    color: #000;
+    border-color: #fff;
+    transform: scale(1.08);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .rail-fill,
+    .rail-dot-mark,
+    .rail-dot-label,
+    .social-btn {
+      transition: none;
+    }
+  }
+</style>
+
+<script>
+  function initRails() {
+    const dots = Array.from(document.querySelectorAll<HTMLAnchorElement>(".rail-dot"));
+    const fill = document.querySelector<HTMLElement>(".rail-fill");
+    if (!dots.length) return;
+
+    const targets = dots
+      .map((d) => document.getElementById(d.dataset.target || ""))
+      .filter((el): el is HTMLElement => !!el);
+
+    const setActive = (id: string) => {
+      dots.forEach((d) => d.classList.toggle("is-active", d.dataset.target === id));
+    };
+
+    // La sección "activa" es la que cruza la franja central de la pantalla.
+    const io = new IntersectionObserver(
+      (entries) => {
+        entries.forEach((e) => {
+          if (e.isIntersecting) setActive(e.target.id);
+        });
+      },
+      { rootMargin: "-45% 0px -45% 0px", threshold: 0 },
+    );
+    targets.forEach((t) => io.observe(t));
+    setActive(targets[0]?.id ?? "");
+
+    // Relleno de la línea según el avance del scroll.
+    const update = () => {
+      if (!fill) return;
+      const max = document.documentElement.scrollHeight - window.innerHeight;
+      const p = max > 0 ? Math.min(1, Math.max(0, window.scrollY / max)) : 0;
+      fill.style.height = `${p * 100}%`;
+    };
+    update();
+    window.addEventListener("scroll", update, { passive: true });
+    window.addEventListener("resize", update);
+  }
+
+  // Funciona con la navegación de Astro (ClientRouter) y con la carga normal.
+  document.addEventListener("astro:page-load", initRails);
+</script>

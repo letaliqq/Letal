@@ -1,7 +1,10 @@
 ---
 import { asset } from "../lib/utils";
 import RootLayout from "../layouts/RootLayout.astro";
-import Header from "../components/header.astro";
+import { Image } from "astro:assets";
+import LogoLetal from "../assets/Letal_Vector.png";
+import Rails from "../components/Rails.astro";
+import { socialsFrom } from "../lib/social";
 import Hero from "../components/hero.astro";
 
 // Importa los componentes de secciones
@@ -9,15 +12,30 @@ import Galeria from "../components/secciones/galeria.astro";
 import Discografia from "../components/secciones/discografia.astro";
 import Eventos from "../components/secciones/eventos.astro";
 import Biografia from "../components/secciones/biografia.astro";
-import Contacto from "../components/secciones/contacto.astro";
 
 // Importa los estilos
 import "../styles/secciones.css";
 
 // Contenido del sitio (generado desde la base de datos del panel antes de compilar)
-import siteData from "../content/site.json";
+import siteJson from "../content/site.json";
+
+// En desarrollo local, si el panel local está encendido (npm run dev en /worker), el sitio lee su contenido
+// directamente de ahí: cada cambio guardado en el panel se ve al recargar. Si no está encendido, usa site.json.
+let siteData: any = siteJson;
+if (import.meta.env.DEV) {
+  try {
+    const res = await fetch("http://localhost:8787/api/public/content", { signal: AbortSignal.timeout(1500) });
+    if (res.ok) {
+      const live = await res.json();
+      if (live && Array.isArray(live.sections) && live.sections.length) siteData = live;
+    }
+  } catch {
+    /* panel local apagado: se usa site.json */
+  }
+}
 
 const heroData = siteData.hero;
+const socials = socialsFrom(siteData.sections as any[]);
 
 // Define los tipos para discos con plataformas
 type Disco = {
@@ -54,7 +72,9 @@ type Seccion = {
     body?: string;
     imagen?: string; // <-- NUEVO (debe coincidir con el CMS)
     imagen_titulo?: string; // <-- NUEVO
-    imagen_posicion?: "izquierda" | "derecha" | "centro"; // <-- NUEVO
+    imagen_posicion?: "izquierda" | "derecha" | "centro" | "abajo"; // <-- NUEVO
+    destacado?: string;
+    hitos?: { anio?: string; texto?: string }[];
     contacto?: { tipo: string; valor: string; link?: string }[];
     contacto_directo?: { tipo: string; valor: string }[];
     order: number;
@@ -79,7 +99,7 @@ function ordenarEventos(eventos: any[] = []) {
 
 // Procesa y ordena las secciones
 const sections: Seccion[] = (siteData.sections as any[])
-  .filter((s) => s.visible !== false)
+  .filter((s) => s.visible !== false && s.section_type !== "contacto")
   .map((s) => ({
     id: s.section_type,
     data: {
@@ -91,7 +111,9 @@ const sections: Seccion[] = (siteData.sections as any[])
       body: s.body || "",
       imagen: s.imagen,
       imagen_titulo: s.imagen_titulo,
-      imagen_posicion: s.imagen_posicion || "centro",
+      imagen_posicion: s.imagen_posicion || "derecha",
+      destacado: s.destacado || "",
+      hitos: s.hitos || [],
       contacto: s.contacto || [],
       contacto_directo: s.contacto_directo || [],
       order: s.order ?? 999,
@@ -103,19 +125,22 @@ const sections: Seccion[] = (siteData.sections as any[])
   .sort((a, b) => a.data.order - b.data.order);
 ---
 
-<RootLayout>
+<RootLayout
+  title="LETAL | Thrash Heavy Metal desde Iquique, Chile"
+  description="Letal: banda chilena de Thrash Heavy Lethal formada en Iquique en 2016. Discografía, próximos eventos, galería y contacto."
+>
   <main class="bg-black text-white">
-    <Header />
+    <Rails
+      items={[{ id: "inicio", label: "Inicio" }, ...sections.map((s) => ({ id: s.id, label: s.data.title }))]}
+      socials={socials}
+    />
 
     <Hero
       videoSrc={heroData.videoSrc}
       title={heroData.title}
-      primaryButtonText={heroData.primaryButtonText}
-      primaryButtonLink={heroData.primaryButtonLink}
-      secondaryButtonText={heroData.secondaryButtonText}
-      secondaryButtonLink={heroData.secondaryButtonLink}
       backgroundImage={heroData.backgroundImage}
-      showScrollIndicator={true}
+      scrollTarget={sections[0] ? `#${sections[0].id}` : "#"}
+      socials={socials}
     />
 
     {/* ===== SECCIONES DINÁMICAS DEL CMS ===== */}
@@ -128,10 +153,24 @@ const sections: Seccion[] = (siteData.sections as any[])
           }`}
         >
           {/* Fondo personalizado desde CMS */}
-          {sec.data.backgroundSrc && sec.data.backgroundType !== "none" && (
+          {sec.data.backgroundSrc && sec.data.backgroundType === "image" && (
             <div class="absolute inset-0 z-0 parallax-wrapper">
-              {sec.data.backgroundType === "video" ? (
-                <video
+              <img
+                src={asset(sec.data.backgroundSrc)}
+                alt=""
+                loading="lazy"
+                decoding="async"
+                class="parallax-media"
+                data-speed="0.4"
+                style={`opacity: ${sec.data.backgroundOpacity}; object-fit: cover; width: 100%; height: 100%;`}
+              />
+              <div class="absolute inset-0 bg-gradient-to-b from-black/60 via-black/30 to-black/80 z-1" />
+            </div>
+          )}
+          {sec.data.backgroundSrc && sec.data.backgroundType === "video" && (
+            <div class="absolute inset-0 z-0 parallax-wrapper">
+              <video
+                  preload="auto"
                   autoplay
                   muted
                   loop
@@ -142,13 +181,6 @@ const sections: Seccion[] = (siteData.sections as any[])
                 >
                   <source src={`${asset(sec.data.backgroundSrc)}`} type="video/mp4" />
                 </video>
-              ) : (
-                <div
-                  class="parallax-media"
-                  data-speed="0.5"
-                  style={`background-image: url('${asset(sec.data.backgroundSrc)}'); opacity: ${sec.data.backgroundOpacity};`}
-                />
-              )}
               <div class="absolute inset-0 bg-gradient-to-b from-black/60 via-black/30 to-black/80 z-1" />
             </div>
           )}
@@ -164,7 +196,7 @@ const sections: Seccion[] = (siteData.sections as any[])
               <span class="section-number">
                 {String(index + 1).padStart(2, "0")}
               </span>
-              <h2 class="font-['New_Rocker'] text-5xl md:text-7xl font-black tracking-tighter">
+              <h2 class="font-['Space_Mono'] text-3xl md:text-5xl font-bold uppercase tracking-[0.12em]">
                 <span class="text-white">{sec.data.title}</span>
               </h2>
             </div>
@@ -188,12 +220,8 @@ const sections: Seccion[] = (siteData.sections as any[])
                 imagen={sec.data.imagen}
                 imagen_titulo={sec.data.imagen_titulo}
                 imagen_posicion={sec.data.imagen_posicion}
-              />
-            )}
-            {sec.data.section_type === "contacto" && (
-              <Contacto
-                contacto={sec.data.contacto || []}
-                contacto_directo={sec.data.contacto_directo || []}
+                destacado={sec.data.destacado}
+                hitos={sec.data.hitos}
               />
             )}
           </div>
@@ -201,15 +229,35 @@ const sections: Seccion[] = (siteData.sections as any[])
       ))
     }
 
-    {/* ===== FOOTER ===== */}
+    {/* ===== PIE: logo y copyright ===== */}
     <footer class="footer">
-      <div class="container-custom">
-        <div class="footer-content">
-          <div class="footer-logo">LETAL</div>
-          <div class="footer-links"></div>
-          <div class="footer-copyright">© 2026 LETAL</div>
-        </div>
-      </div>
+      <Image src={LogoLetal} alt="LETAL" class="footer-logo" widths={[120, 240]} sizes="64px" loading="lazy" />
+      <p class="footer-copyright">© {new Date().getFullYear()} LETAL</p>
     </footer>
   </main>
 </RootLayout>
+
+<script>
+  // Los videos de fondo se repiten sin parar: si el navegador los pausa
+  // (ahorro de energía, cambio de pestaña, etc.) se reanudan solos.
+  function initVideos() {
+    document.querySelectorAll<HTMLVideoElement>("video").forEach((v) => {
+      if (v.dataset.loopGuard) return;
+      v.dataset.loopGuard = "1";
+      v.loop = true;
+      v.muted = true;
+      v.addEventListener("pause", () => {
+        if (!document.hidden) v.play().catch(() => {});
+      });
+      v.addEventListener("ended", () => {
+        v.currentTime = 0;
+        v.play().catch(() => {});
+      });
+      v.play().catch(() => {});
+    });
+  }
+  document.addEventListener("astro:page-load", initVideos);
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden) document.querySelectorAll<HTMLVideoElement>("video").forEach((v) => v.play().catch(() => {}));
+  });
+</script>

@@ -1,8 +1,6 @@
 ---
 import { asset } from "../../lib/utils";
-// src/components/secciones/Galeria.astro
-import "../../styles/galeria.css";
-
+// Galería: fotos en fila centrada, sin tarjetas. Al tocar una se abre a pantalla completa.
 export interface Props {
   images: {
     image: string;
@@ -10,365 +8,703 @@ export interface Props {
     description?: string;
     date?: string;
     category?: string;
+    album?: string;
   }[];
 }
 
-const { images } = Astro.props;
-const base = import.meta.env.BASE_URL;
+const { images = [] } = Astro.props;
 
-const categorias = images
-  .map((img) => img.category)
-  .filter((cat): cat is string => cat !== undefined && cat !== null);
-const categoriasUnicas = [...new Set(categorias)];
+// Lo más reciente primero (las que no tienen fecha quedan al final, en su orden)
+const fotos = images
+  .filter((i) => i && i.image)
+  .map((img, orden) => ({ img, orden }))
+  .sort((a, b) => {
+    const da = a.img.date ? Date.parse(a.img.date) : NaN;
+    const db = b.img.date ? Date.parse(b.img.date) : NaN;
+    if (isNaN(da) && isNaN(db)) return a.orden - b.orden;
+    if (isNaN(da)) return 1;
+    if (isNaN(db)) return -1;
+    return db - da;
+  })
+  .map((x) => x.img);
 
-const ITEMS_PER_PAGE = 8;
-const totalPages = Math.ceil(images.length / ITEMS_PER_PAGE);
+const POR_TANDA = 12;
+
+// Categorías y álbumes no distinguen mayúsculas, tildes ni espacios sobrantes
+const norm = (s?: string) =>
+  String(s ?? "")
+    .trim()
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "");
+
+const fechaCorta = (d?: string) => {
+  if (!d) return "";
+  const t = new Date(d);
+  if (isNaN(t.getTime())) return "";
+  return t
+    .toLocaleDateString("es", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" })
+    .replace(/\./g, "")
+    .toUpperCase();
+};
+const mesAnio = (d?: string) => {
+  if (!d) return "";
+  const t = new Date(d);
+  if (isNaN(t.getTime())) return "";
+  return t.toLocaleDateString("es", { month: "short", year: "numeric", timeZone: "UTC" }).replace(/\./g, "").toUpperCase();
+};
+
+// Categorías únicas (se muestra la primera escritura encontrada)
+const catLabels = new Map<string, string>();
+for (const f of fotos) {
+  const k = norm(f.category);
+  if (k && !catLabels.has(k)) catLabels.set(k, String(f.category).trim());
+}
+// Los filtros solo tienen sentido si hay varias categorías y suficientes fotos
+const mostrarFiltros = catLabels.size >= 2 && fotos.length >= 8;
+
+// Álbumes por evento (las fotos sin álbum van a "Otras fotos")
+type Album = { key: string; nombre: string; fotos: typeof fotos; fecha: string; cats: string[] };
+const albumMap = new Map<string, Album>();
+for (const f of fotos) {
+  const key = norm(f.album);
+  if (!albumMap.has(key)) {
+    albumMap.set(key, { key, nombre: key ? String(f.album).trim() : "Otras fotos", fotos: [], fecha: f.date || "", cats: [] });
+  }
+  const al = albumMap.get(key)!;
+  al.fotos.push(f);
+  const ck = norm(f.category);
+  if (ck && !al.cats.includes(ck)) al.cats.push(ck);
+  if (f.date && (!al.fecha || Date.parse(f.date) > Date.parse(al.fecha))) al.fecha = f.date;
+}
+const albumes = [...albumMap.values()].sort((a, b) => {
+  if (!a.key) return 1; // "Otras fotos" al final
+  if (!b.key) return -1;
+  return (Date.parse(b.fecha) || 0) - (Date.parse(a.fecha) || 0);
+});
+// Modo álbumes: solo si hay al menos un álbum con nombre
+const modoAlbumes = albumes.some((a) => a.key);
 ---
 
-<div class="galeria-wrapper">
-  {/* Filtros de galería */}
-  {
-    categoriasUnicas.length > 0 && (
-      <div class="galeria-filtros" id="galeria-filtros">
-        <button
-          type="button"
-          class="galeria-filtro-btn active"
-          data-filter="all"
-        >
-          TODAS
+{
+  fotos.length === 0 ? (
+    <p class="gal-empty">Pronto subiremos fotos.</p>
+  ) : (
+    <div class="gal" data-por-tanda={POR_TANDA} data-albumes={modoAlbumes ? "1" : ""}>
+      {mostrarFiltros && (
+        <div class="gal-filtros" role="group" aria-label="Filtrar fotos">
+          <button type="button" class="gal-filtro is-active" data-filter="all">Todas</button>
+          {[...catLabels].map(([k, label]) => (
+            <button type="button" class="gal-filtro" data-filter={k}>{label}</button>
+          ))}
+        </div>
+      )}
+
+      {modoAlbumes && (
+        <ul class="gal-albums">
+          {albumes.map((al) => (
+            <li class="gal-album" data-album={al.key} data-cats={al.cats.join("|")}>
+              <button type="button" class="gal-album-open" data-album={al.key} aria-label={`Abrir álbum: ${al.nombre}`}>
+                <img src={asset(al.fotos[0].image)} alt="" loading="lazy" decoding="async" />
+                <span class="gal-album-meta">
+                  <span class="gal-album-date">{mesAnio(al.fecha) || "&nbsp;"}</span>
+                  <span class="gal-album-name">{al.nombre}</span>
+                  <span class="gal-album-count">{`${al.fotos.length} ${al.fotos.length === 1 ? "foto" : "fotos"}`}</span>
+                </span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+
+      {modoAlbumes && (
+        <div class="gal-bar" hidden>
+          <button type="button" class="gal-back"><span aria-hidden="true">←</span> Álbumes</button>
+          <span class="gal-bar-title" />
+        </div>
+      )}
+
+      <ul class="gal-grid" hidden={modoAlbumes}>
+        {fotos.map((f, i) => {
+          const titulo = f.title || "";
+          const fecha = fechaCorta(f.date);
+          const alt = titulo || f.description || "Foto de LETAL";
+          return (
+            <li
+              class="gal-item"
+              data-cat={norm(f.category)}
+              data-album={norm(f.album)}
+              hidden={modoAlbumes || i >= POR_TANDA}
+            >
+              <button
+                type="button"
+                class="gal-open"
+                data-src={asset(f.image)}
+                data-title={titulo}
+                data-date={fecha}
+                data-desc={f.description || ""}
+                aria-label={`Ampliar foto: ${alt}`}
+              >
+                <img src={asset(f.image)} alt={alt} loading="lazy" decoding="async" />
+              </button>
+              {(titulo || fecha) && (
+                <p class="gal-cap">
+                  {fecha && <span class="gal-date">{fecha}</span>}
+                  {titulo && <span class="gal-title">{titulo}</span>}
+                </p>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+
+      <div class="gal-more-wrap">
+        <button type="button" class="gal-more" hidden={fotos.length <= POR_TANDA}>
+          Ver más <span class="gal-more-n" />
         </button>
-        {categoriasUnicas.map((cat) => (
-          <button type="button" class="galeria-filtro-btn" data-filter={cat}>
-            {cat.toUpperCase()}
-          </button>
-        ))}
       </div>
-    )
+
+      <dialog class="gal-lightbox" aria-label="Foto ampliada">
+        <button type="button" class="gal-lb-close" aria-label="Cerrar">×</button>
+        <button type="button" class="gal-lb-nav gal-lb-prev" aria-label="Foto anterior">‹</button>
+        <button type="button" class="gal-lb-nav gal-lb-next" aria-label="Foto siguiente">›</button>
+        <figure class="gal-lb-fig">
+          <img class="gal-lb-img" src="" alt="" />
+          <figcaption class="gal-lb-cap">
+            <span class="gal-lb-count" />
+            <span class="gal-lb-title" />
+            <span class="gal-lb-date" />
+            <span class="gal-lb-desc" />
+          </figcaption>
+        </figure>
+      </dialog>
+    </div>
+  )
+}
+
+<style>
+  .gal {
+    width: 100%;
+    max-width: 1200px;
+    margin: 0 auto;
+    padding: clamp(1rem, 4vh, 2.5rem) 0 clamp(1.5rem, 5vh, 3rem);
+  }
+  .gal-empty {
+    text-align: center;
+    font-family: "Space Mono", ui-monospace, monospace;
+    font-size: 0.8rem;
+    letter-spacing: 0.3em;
+    text-transform: uppercase;
+    color: rgba(255, 255, 255, 0.5);
+    padding: 3rem 0;
   }
 
-  {/* Grid de imágenes */}
-  <div class="galeria-grid" id="galeria-grid">
-    {
-      images.map((img, index) => (
-        <div
-          class="gallery-item"
-          data-category={img.category || "otras"}
-          data-index={index}
-          data-image={`${asset(img.image)}`}
-          data-title={img.title || `GALERÍA ${index + 1}`}
-          style="display: none;"
-        >
-          <div class="gallery-card">
-            <div
-              class="gallery-image"
-              style={`background-image: url('${asset(img.image)}');`}
-            >
-              <div class="gallery-overlay">
-                <div class="gallery-info">
-                  <h3 class="gallery-title">
-                    {img.title || `GALERÍA ${index + 1}`}
-                  </h3>
-                  {img.date && (
-                    <p class="gallery-date">
-                      {" "}
-                      {new Date(img.date).toLocaleDateString("es-ES", {
-                        year: "numeric",
-                        month: "long",
-                        day: "numeric",
-                      })}
-                    </p>
-                  )}
-                  {img.description && (
-                    <p class="gallery-description">{img.description}</p>
-                  )}
-                  {img.category && (
-                    <span class="gallery-category">
-                      {img.category.toUpperCase()}
-                    </span>
-                  )}
-                  <div class="gallery-hint">
-                    <span></span> Click para ampliar
-                  </div>
-                </div>
-              </div>
-              <div class="gallery-number">
-                {String(index + 1).padStart(2, "0")}
-              </div>
-            </div>
-          </div>
-        </div>
-      ))
+  /* ---------- Filtros ---------- */
+  .gal-filtros {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 0.5rem 1.75rem;
+    margin-bottom: 2.25rem;
+  }
+  .gal-filtro {
+    background: none;
+    border: 0;
+    border-bottom: 1px solid transparent;
+    padding: 0.2rem 0;
+    font-family: "Space Mono", ui-monospace, monospace;
+    font-size: 0.72rem;
+    letter-spacing: 0.3em;
+    text-transform: uppercase;
+    color: rgba(255, 255, 255, 0.5);
+    cursor: pointer;
+    transition: color 0.25s ease, border-color 0.25s ease;
+  }
+  .gal-filtro:hover {
+    color: #fff;
+  }
+  .gal-filtro.is-active {
+    color: #fff;
+    border-bottom-color: #fff;
+  }
+
+  /* ---------- Álbumes ---------- */
+  .gal-albums {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    align-items: flex-start;
+    gap: 2.5rem 1.75rem;
+  }
+  .gal-albums[hidden],
+  .gal-grid[hidden],
+  .gal-bar[hidden],
+  .gal-album[hidden] {
+    display: none;
+  }
+  .gal-album {
+    width: min(100%, 17.5rem);
+  }
+  .gal-album-open {
+    display: block;
+    width: 100%;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    text-align: left;
+    cursor: pointer;
+  }
+  .gal-album-open img {
+    display: block;
+    width: 100%;
+    aspect-ratio: 4 / 3;
+    object-fit: cover;
+    background: #0a0a0a;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    filter: brightness(0.9);
+    transition: transform 0.45s ease, box-shadow 0.45s ease, filter 0.45s ease;
+  }
+  .gal-album-open:hover img,
+  .gal-album-open:focus-visible img {
+    transform: translateY(-6px);
+    box-shadow: 0 18px 40px rgba(0, 0, 0, 0.6);
+    filter: brightness(1.05);
+  }
+  .gal-album-open:focus-visible {
+    outline: 1px solid #fff;
+    outline-offset: 4px;
+  }
+  .gal-album-meta {
+    display: grid;
+    gap: 0.3rem;
+    margin-top: 0.9rem;
+    font-family: "Space Mono", ui-monospace, monospace;
+    text-transform: uppercase;
+  }
+  .gal-album-date,
+  .gal-album-count {
+    font-size: 0.62rem;
+    letter-spacing: 0.35em;
+    color: rgba(255, 255, 255, 0.45);
+  }
+  .gal-album-name {
+    font-size: 0.8rem;
+    font-weight: 700;
+    letter-spacing: 0.1em;
+    line-height: 1.4;
+    color: #fff;
+  }
+  .gal-bar {
+    display: flex;
+    align-items: baseline;
+    gap: 1.25rem;
+    margin-bottom: 2rem;
+    padding-bottom: 1rem;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.15);
+    font-family: "Space Mono", ui-monospace, monospace;
+    text-transform: uppercase;
+  }
+  .gal-back {
+    background: none;
+    border: 0;
+    padding: 0;
+    font: inherit;
+    font-size: 0.72rem;
+    letter-spacing: 0.3em;
+    color: rgba(255, 255, 255, 0.7);
+    cursor: pointer;
+    transition: color 0.2s ease;
+  }
+  .gal-back:hover {
+    color: #fff;
+  }
+  .gal-bar-title {
+    font-size: 0.85rem;
+    font-weight: 700;
+    letter-spacing: 0.12em;
+  }
+
+  /* ---------- Fotos ---------- */
+  .gal-grid {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    align-items: flex-start;
+    gap: 2.25rem 1.5rem;
+  }
+  .gal-item {
+    width: min(100%, 17.5rem);
+  }
+  .gal-item[hidden] {
+    display: none;
+  }
+  .gal-open {
+    display: block;
+    width: 100%;
+    padding: 0;
+    border: 0;
+    background: none;
+    cursor: zoom-in;
+    color: inherit;
+  }
+  .gal-open img {
+    display: block;
+    width: 100%;
+    height: auto;
+    min-height: 8rem;
+    background: #0a0a0a;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    transition: transform 0.45s ease, box-shadow 0.45s ease, filter 0.45s ease;
+    filter: brightness(0.9);
+  }
+  .gal-open:hover img,
+  .gal-open:focus-visible img {
+    transform: translateY(-6px);
+    box-shadow: 0 18px 40px rgba(0, 0, 0, 0.6);
+    filter: brightness(1.05);
+  }
+  .gal-open:focus-visible {
+    outline: 1px solid #fff;
+    outline-offset: 4px;
+  }
+  .gal-cap {
+    margin: 0.85rem 0 0;
+    display: grid;
+    gap: 0.3rem;
+    font-family: "Space Mono", ui-monospace, monospace;
+    text-transform: uppercase;
+  }
+  .gal-date {
+    font-size: 0.62rem;
+    letter-spacing: 0.35em;
+    color: rgba(255, 255, 255, 0.45);
+  }
+  .gal-title {
+    font-size: 0.75rem;
+    font-weight: 700;
+    letter-spacing: 0.1em;
+    line-height: 1.4;
+    color: rgba(255, 255, 255, 0.85);
+  }
+
+  /* ---------- Ver más ---------- */
+  .gal-more-wrap {
+    display: flex;
+    justify-content: center;
+    margin-top: 2.5rem;
+  }
+  .gal-more[hidden] {
+    display: none;
+  }
+  .gal-more {
+    background: none;
+    border: 0;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.5);
+    padding: 0.3rem 0;
+    font-family: "Space Mono", ui-monospace, monospace;
+    font-size: 0.72rem;
+    letter-spacing: 0.35em;
+    text-transform: uppercase;
+    color: #fff;
+    cursor: pointer;
+    transition: border-color 0.25s ease, letter-spacing 0.25s ease;
+  }
+  .gal-more:hover {
+    border-color: #fff;
+    letter-spacing: 0.42em;
+  }
+  .gal-more-n {
+    color: rgba(255, 255, 255, 0.5);
+  }
+
+  /* ---------- Visor ---------- */
+  .gal-lightbox {
+    position: fixed;
+    inset: 0;
+    width: 100vw;
+    height: 100vh;
+    height: 100dvh;
+    max-width: none;
+    max-height: none;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: rgba(0, 0, 0, 0.94);
+    color: #fff;
+    overflow: hidden;
+  }
+  .gal-lightbox:not([open]) {
+    display: none;
+  }
+  .gal-lightbox[open] {
+    display: grid;
+    place-items: center;
+  }
+  .gal-lb-fig {
+    margin: 0;
+    max-width: min(94vw, 1200px);
+    display: grid;
+    gap: 0.9rem;
+    justify-items: center;
+    touch-action: pan-y;
+  }
+  .gal-lb-img {
+    display: block;
+    max-width: 100%;
+    max-height: calc(100dvh - 9.5rem);
+    width: auto;
+    height: auto;
+    object-fit: contain;
+    user-select: none;
+  }
+  .gal-lb-cap {
+    display: grid;
+    gap: 0.3rem;
+    justify-items: center;
+    text-align: center;
+    max-width: 40rem;
+    font-family: "Space Mono", ui-monospace, monospace;
+    text-transform: uppercase;
+  }
+  .gal-lb-cap span:empty {
+    display: none;
+  }
+  .gal-lb-count,
+  .gal-lb-date {
+    font-size: 0.62rem;
+    letter-spacing: 0.35em;
+    color: rgba(255, 255, 255, 0.5);
+  }
+  .gal-lb-title {
+    font-size: 0.85rem;
+    font-weight: 700;
+    letter-spacing: 0.12em;
+  }
+  .gal-lb-desc {
+    font-size: 0.72rem;
+    letter-spacing: 0.06em;
+    text-transform: none;
+    line-height: 1.5;
+    color: rgba(255, 255, 255, 0.7);
+  }
+  .gal-lb-close,
+  .gal-lb-nav {
+    position: absolute;
+    background: none;
+    border: 0;
+    color: #fff;
+    opacity: 0.75;
+    cursor: pointer;
+    line-height: 1;
+    transition: opacity 0.2s ease;
+  }
+  .gal-lb-close:hover,
+  .gal-lb-nav:hover {
+    opacity: 1;
+  }
+  .gal-lb-close {
+    top: 0.75rem;
+    right: 1.25rem;
+    font-size: 2.4rem;
+    z-index: 2;
+  }
+  .gal-lb-nav {
+    top: 50%;
+    transform: translateY(-50%);
+    font-size: 3.5rem;
+    padding: 1rem;
+    z-index: 2;
+  }
+  .gal-lb-prev {
+    left: 0.5rem;
+  }
+  .gal-lb-next {
+    right: 0.5rem;
+  }
+
+  @media (max-width: 640px) {
+    .gal-grid {
+      gap: 1.75rem 0.85rem;
     }
-  </div>
+    .gal-albums {
+      gap: 1.75rem 0.85rem;
+    }
+    .gal-item,
+    .gal-album {
+      width: calc(50% - 0.43rem);
+    }
+    .gal-lb-nav {
+      top: auto;
+      bottom: 0.5rem;
+      transform: none;
+      font-size: 2.6rem;
+    }
+    .gal-lb-prev {
+      left: 1rem;
+    }
+    .gal-lb-next {
+      right: 1rem;
+    }
+    .gal-lb-img {
+      max-height: calc(100dvh - 12rem);
+    }
+  }
 
-  {/* Lightbox */}
-  <div id="lightbox" class="lightbox">
-    <div class="lightbox-overlay"></div>
-    <button type="button" class="lightbox-close" id="lightbox-close">
-      <svg
-        width="24"
-        height="24"
-        viewBox="0 0 24 24"
-        fill="none"
-        stroke="currentColor"
-        stroke-width="3"
-      >
-        <line x1="18" y1="6" x2="6" y2="18"></line>
-        <line x1="6" y1="6" x2="18" y2="18"></line>
-      </svg>
-    </button>
-    <button type="button" class="lightbox-nav lightbox-prev" id="lightbox-prev">
-      <svg
-        width="30"
-        height="30"
-        viewBox="0 0 24 24"
-        fill="none"
-        stroke="currentColor"
-        stroke-width="2.5"
-      >
-        <polyline points="15 18 9 12 15 6"></polyline>
-      </svg>
-    </button>
-    <button type="button" class="lightbox-nav lightbox-next" id="lightbox-next">
-      <svg
-        width="30"
-        height="30"
-        viewBox="0 0 24 24"
-        fill="none"
-        stroke="currentColor"
-        stroke-width="2.5"
-      >
-        <polyline points="9 18 15 12 9 6"></polyline>
-      </svg>
-    </button>
-    <div class="lightbox-container">
-      <div class="lightbox-content">
-        <div class="lightbox-image-wrapper">
-          <img id="lightbox-img" src="" alt="" />
-        </div>
-        <div class="lightbox-footer">
-          <div class="lightbox-caption" id="lightbox-caption"></div>
-        </div>
-      </div>
-    </div>
-  </div>
-</div>
-  <script>
-    (function () {
-      document.addEventListener("DOMContentLoaded", () => {
-        // Elementos de la galería
-        const galleryItems =
-          document.querySelectorAll<HTMLElement>(".gallery-item");
+  @media (prefers-reduced-motion: reduce) {
+    .gal-open img {
+      transition: none;
+    }
+  }
+</style>
 
-        // Elementos de paginación
-        const btnAnterior = document.getElementById("pagina-anterior");
-        const btnSiguiente = document.getElementById("pagina-siguiente");
-        const spanPaginaActual = document.getElementById("pagina-actual");
-        const spanTotalPaginas = document.getElementById("total-paginas");
+<script>
+  function initGaleria() {
+    document.querySelectorAll<HTMLElement>(".gal").forEach((root) => {
+      if (root.dataset.bound) return;
+      root.dataset.bound = "1";
 
-        // Elementos del lightbox
-        const lightbox = document.getElementById(
-          "lightbox",
-        ) as HTMLElement | null;
-        const lightboxImg = document.getElementById(
-          "lightbox-img",
-        ) as HTMLImageElement | null;
-        const lightboxCaption = document.getElementById(
-          "lightbox-caption",
-        ) as HTMLElement | null;
-        const lightboxClose = document.getElementById(
-          "lightbox-close",
-        ) as HTMLElement | null;
-        const lightboxPrev = document.getElementById(
-          "lightbox-prev",
-        ) as HTMLElement | null;
-        const lightboxNext = document.getElementById(
-          "lightbox-next",
-        ) as HTMLElement | null;
+      const porTanda = Number(root.dataset.porTanda) || 12;
+      const items = Array.from(root.querySelectorAll<HTMLElement>(".gal-item"));
+      const filtros = Array.from(root.querySelectorAll<HTMLButtonElement>(".gal-filtro"));
+      const more = root.querySelector<HTMLButtonElement>(".gal-more")!;
+      const moreN = root.querySelector<HTMLElement>(".gal-more-n")!;
+      const dialog = root.querySelector<HTMLDialogElement>(".gal-lightbox")!;
+      const img = dialog.querySelector<HTMLImageElement>(".gal-lb-img")!;
+      const cCount = dialog.querySelector<HTMLElement>(".gal-lb-count")!;
+      const cTitle = dialog.querySelector<HTMLElement>(".gal-lb-title")!;
+      const cDate = dialog.querySelector<HTMLElement>(".gal-lb-date")!;
+      const cDesc = dialog.querySelector<HTMLElement>(".gal-lb-desc")!;
 
-        // Variables de estado
-        let currentPage = 1;
-        let currentLightboxIndex = 0;
-        let allItems: HTMLElement[] = Array.from(galleryItems);
-        let filteredItems: HTMLElement[] = [];
-        const ITEMS_PER_PAGE = 8;
+      const modo = root.dataset.albumes === "1";
+      const albumsEl = root.querySelector<HTMLElement>(".gal-albums");
+      const grid = root.querySelector<HTMLElement>(".gal-grid")!;
+      const cards = Array.from(root.querySelectorAll<HTMLElement>(".gal-album"));
+      const bar = root.querySelector<HTMLElement>(".gal-bar");
+      const barTitle = root.querySelector<HTMLElement>(".gal-bar-title");
 
-        // Función para actualizar la paginación
-        const updatePagination = () => {
-          if (!allItems.length) return;
+      let filtro = "all";
+      let limite = porTanda;
+      let album: string | null = null; // null = lista de álbumes
 
-          const totalPages = Math.ceil(filteredItems.length / ITEMS_PER_PAGE);
+      const coincide = (it: HTMLElement) =>
+        (!modo || album === null || it.dataset.album === album) && (filtro === "all" || it.dataset.cat === filtro);
 
-          if (spanTotalPaginas)
-            spanTotalPaginas.textContent = String(totalPages || 1);
-          if (spanPaginaActual)
-            spanPaginaActual.textContent = String(currentPage);
-
-          if (btnAnterior) {
-            (btnAnterior as HTMLButtonElement).disabled =
-              currentPage === 1 || filteredItems.length === 0;
-          }
-          if (btnSiguiente) {
-            (btnSiguiente as HTMLButtonElement).disabled =
-              currentPage === totalPages || filteredItems.length === 0;
-          }
-
-          allItems.forEach((item) => (item.style.display = "none"));
-          if (filteredItems.length === 0) return;
-
-          const start = (currentPage - 1) * ITEMS_PER_PAGE;
-          const end = Math.min(start + ITEMS_PER_PAGE, filteredItems.length);
-
-          for (let i = start; i < end; i++) {
-            if (filteredItems[i]) filteredItems[i].style.display = "block";
-          }
-        };
-
-        // Función para aplicar filtros
-        const applyFilter = (filterValue: string) => {
-          filteredItems = allItems.filter((item) =>
-            filterValue === "all"
-              ? true
-              : item.dataset.category === filterValue,
-          );
-          currentPage = 1;
-          updatePagination();
-        };
-
-        // Eventos de paginación
-        if (btnSiguiente) {
-          btnSiguiente.addEventListener("click", (e: MouseEvent) => {
-            e.preventDefault();
-            const totalPages = Math.ceil(filteredItems.length / ITEMS_PER_PAGE);
-            if (currentPage < totalPages) {
-              currentPage++;
-              updatePagination();
-            }
-          });
+      const render = () => {
+        // Vista de álbumes: solo portadas (y solo los álbumes que tienen fotos del filtro elegido)
+        if (modo && album === null) {
+          items.forEach((it) => (it.hidden = true));
+          grid.hidden = true;
+          more.hidden = true;
+          if (bar) bar.hidden = true;
+          if (albumsEl) albumsEl.hidden = false;
+          cards.forEach((c) => (c.hidden = filtro !== "all" && !(c.dataset.cats || "").split("|").includes(filtro)));
+          return;
         }
+        if (albumsEl) albumsEl.hidden = true;
+        if (bar) bar.hidden = !modo;
+        grid.hidden = false;
+        const validas = items.filter(coincide);
+        items.forEach((it) => (it.hidden = true));
+        validas.slice(0, limite).forEach((it) => (it.hidden = false));
+        const faltan = validas.length - limite;
+        more.hidden = faltan <= 0;
+        moreN.textContent = faltan > 0 ? `(${Math.min(faltan, porTanda)} más)` : "";
+      };
 
-        if (btnAnterior) {
-          btnAnterior.addEventListener("click", (e: MouseEvent) => {
-            e.preventDefault();
-            if (currentPage > 1) {
-              currentPage--;
-              updatePagination();
-            }
-          });
-        }
+      const irAlTope = () => root.scrollIntoView({ behavior: "smooth", block: "start" });
 
-        // Funciones del lightbox
-        const getVisibleItems = (): HTMLElement[] => filteredItems;
-
-        const openLightbox = (index: number): void => {
-          const items = getVisibleItems();
-          if (!items.length || !lightbox || !lightboxImg || !lightboxCaption)
-            return;
-
-          const clickedItem = document.querySelector(
-            `[data-index="${index}"]`,
-          ) as HTMLElement;
-          currentLightboxIndex = items.findIndex(
-            (item) => item === clickedItem,
-          );
-          if (currentLightboxIndex === -1) currentLightboxIndex = 0;
-
-          const item = items[currentLightboxIndex];
-          if (!item) return;
-
-          lightboxImg.src = item.dataset.image || "";
-          lightboxCaption.textContent = item.dataset.title || "";
-
-          lightbox.classList.add("show");
-        };
-
-        const closeLightbox = (): void => lightbox?.classList.remove("show");
-
-        const prevImage = (): void => {
-          if (!lightboxImg || !lightboxCaption) return;
-          const items = getVisibleItems();
-          if (!items.length) return;
-
-          currentLightboxIndex =
-            (currentLightboxIndex - 1 + items.length) % items.length;
-          const item = items[currentLightboxIndex];
-          if (!item) return;
-
-          lightboxImg.src = item.dataset.image || "";
-          lightboxCaption.textContent = item.dataset.title || "";
-        };
-
-        const nextImage = (): void => {
-          if (!lightboxImg || !lightboxCaption) return;
-          const items = getVisibleItems();
-          if (!items.length) return;
-
-          currentLightboxIndex = (currentLightboxIndex + 1) % items.length;
-          const item = items[currentLightboxIndex];
-          if (!item) return;
-
-          lightboxImg.src = item.dataset.image || "";
-          lightboxCaption.textContent = item.dataset.title || "";
-        };
-
-        // Eventos de imágenes
-        allItems.forEach((item, index) => {
-          item.addEventListener("click", () => openLightbox(index));
-        });
-
-        // Eventos del lightbox
-        if (lightboxClose)
-          lightboxClose.addEventListener("click", closeLightbox);
-        if (lightboxPrev) lightboxPrev.addEventListener("click", prevImage);
-        if (lightboxNext) lightboxNext.addEventListener("click", nextImage);
-
-        // Teclado
-        document.addEventListener("keydown", (e: KeyboardEvent) => {
-          if (!lightbox?.classList.contains("show")) return;
-          if (e.key === "Escape") closeLightbox();
-          if (e.key === "ArrowLeft") prevImage();
-          if (e.key === "ArrowRight") nextImage();
-        });
-
-        // Click en overlay
-        lightbox?.addEventListener("click", (e: MouseEvent) => {
-          const target = e.target as HTMLElement;
-          if (
-            target === lightbox ||
-            target.classList.contains("lightbox-overlay")
-          ) {
-            closeLightbox();
-          }
-        });
-
-        // Filtros de galería (clases específicas)
-        const filterButtons = document.querySelectorAll<HTMLElement>(
-          ".galeria-filtro-btn",
-        );
-
-        if (filterButtons.length) {
-          filterButtons.forEach((button) => {
-            button.addEventListener("click", function (e: MouseEvent) {
-              e.preventDefault();
-              filterButtons.forEach((btn) => btn.classList.remove("active"));
-              this.classList.add("active");
-              applyFilter(this.dataset.filter || "all");
-            });
-          });
-
-          const todasBtn = Array.from(filterButtons).find(
-            (btn) => btn.dataset.filter === "all",
-          );
-          if (todasBtn) {
-            setTimeout(() => todasBtn.click(), 100);
-          } else {
-            filteredItems = allItems;
-            updatePagination();
-          }
-        } else {
-          filteredItems = allItems;
-          updatePagination();
-        }
+      filtros.forEach((b) =>
+        b.addEventListener("click", () => {
+          filtro = b.dataset.filter || "all";
+          limite = porTanda;
+          filtros.forEach((x) => x.classList.toggle("is-active", x === b));
+          render();
+        })
+      );
+      more.addEventListener("click", () => {
+        limite += porTanda;
+        render();
       });
-    })();
-  </script>
+
+      root.querySelectorAll<HTMLButtonElement>(".gal-album-open").forEach((b) =>
+        b.addEventListener("click", () => {
+          album = b.dataset.album ?? "";
+          limite = porTanda;
+          if (barTitle) barTitle.textContent = b.querySelector(".gal-album-name")?.textContent || "";
+          render();
+          irAlTope();
+        })
+      );
+      root.querySelector(".gal-back")?.addEventListener("click", () => {
+        album = null;
+        render();
+        irAlTope();
+      });
+
+      // ---------- Visor ----------
+      let actual = 0;
+      const visibles = () => items.filter((it) => !it.hidden);
+
+      const mostrar = (i: number) => {
+        const lista = visibles();
+        if (!lista.length) return;
+        actual = (i + lista.length) % lista.length;
+        const b = lista[actual].querySelector<HTMLButtonElement>(".gal-open")!;
+        img.src = b.dataset.src || "";
+        img.alt = b.dataset.title || b.dataset.desc || "Foto de LETAL";
+        cCount.textContent = `${actual + 1} / ${lista.length}`;
+        cTitle.textContent = b.dataset.title || "";
+        cDate.textContent = b.dataset.date || "";
+        cDesc.textContent = b.dataset.desc || "";
+        // Precarga las vecinas para que el cambio sea instantáneo
+        [actual - 1, actual + 1].forEach((n) => {
+          const nb = lista[(n + lista.length) % lista.length]?.querySelector<HTMLButtonElement>(".gal-open");
+          if (nb?.dataset.src) new Image().src = nb.dataset.src;
+        });
+      };
+
+      items.forEach((it) =>
+        it.querySelector(".gal-open")?.addEventListener("click", () => {
+          mostrar(visibles().indexOf(it));
+          dialog.showModal();
+        })
+      );
+
+      dialog.querySelector(".gal-lb-close")?.addEventListener("click", () => dialog.close());
+      dialog.querySelector(".gal-lb-prev")?.addEventListener("click", () => mostrar(actual - 1));
+      dialog.querySelector(".gal-lb-next")?.addEventListener("click", () => mostrar(actual + 1));
+      dialog.addEventListener("click", (e) => {
+        // Clic en el fondo = cerrar
+        if (e.target === dialog) dialog.close();
+      });
+      dialog.addEventListener("keydown", (e) => {
+        if (e.key === "ArrowLeft") mostrar(actual - 1);
+        if (e.key === "ArrowRight") mostrar(actual + 1);
+      });
+      dialog.addEventListener("close", () => img.removeAttribute("src"));
+
+      // Deslizar con el dedo
+      let x0: number | null = null;
+      const fig = dialog.querySelector<HTMLElement>(".gal-lb-fig")!;
+      fig.addEventListener("pointerdown", (e) => (x0 = e.clientX));
+      fig.addEventListener("pointerup", (e) => {
+        if (x0 === null) return;
+        const dx = e.clientX - x0;
+        x0 = null;
+        if (Math.abs(dx) > 50) mostrar(dx < 0 ? actual + 1 : actual - 1);
+      });
+      fig.addEventListener("pointercancel", () => (x0 = null));
+
+      render();
+    });
+  }
+
+  document.addEventListener("astro:page-load", initGaleria);
+</script>
