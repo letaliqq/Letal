@@ -1,0 +1,5 @@
+# pnpm 11 aborta la instalacion en CI si hay scripts de build sin autorizar.
+# Solo se permiten los dos paquetes que los necesitan.
+allowBuilds:
+  esbuild: true
+  sharp: true
