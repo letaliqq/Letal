@@ -42,7 +42,7 @@ const ALLOWED_KEYS = new Set<string>(["hero", ...SECTION_TYPES.map((t) => `secti
 const MAX_CONTENT_BYTES = 300_000;
 const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
 const MAX_VIDEO_BYTES = 25 * 1024 * 1024;
-const PUBLISH_COOLDOWN_SECONDS = 30;
+const PUBLISH_COOLDOWN_SECONDS = 60;
 
 // Campos que contienen direcciones: solo se aceptan http(s)://, rutas que empiezan con / o vacío.
 const URL_FIELDS = new Set([
@@ -323,12 +323,19 @@ async function publish(env: Env): Promise<Response> {
     throw new HttpError(503, "Falta configurar la conexión con GitHub (GITHUB_TOKEN).");
   }
 
-  const last = await env.DB.prepare("SELECT value FROM meta WHERE key = 'last_publish'").first<{ value: string }>();
-  if (last) {
-    const elapsed = (Date.now() - Number(last.value)) / 1000;
-    if (elapsed < PUBLISH_COOLDOWN_SECONDS) {
-      throw new HttpError(429, "Ya se está publicando. Espera unos segundos e inténtalo de nuevo.");
-    }
+  // Reserva el turno ANTES de avisar a GitHub, en una sola sentencia atómica:
+  // si otra petición ya reservó en los últimos segundos, esta no cambia ninguna fila.
+  const now = Date.now();
+  const cutoff = now - PUBLISH_COOLDOWN_SECONDS * 1000;
+  const previous = await env.DB.prepare("SELECT value FROM meta WHERE key = 'last_publish'").first<{ value: string }>();
+  const claim = await env.DB.prepare(
+    "INSERT INTO meta (key, value) VALUES ('last_publish', ?1) " +
+      "ON CONFLICT(key) DO UPDATE SET value = excluded.value WHERE CAST(meta.value AS INTEGER) < ?2",
+  )
+    .bind(String(now), cutoff)
+    .run();
+  if (!claim.meta.changes) {
+    throw new HttpError(429, "Ya se publicó hace un momento. Espera un minuto antes de publicar otra vez.");
   }
 
   const res = await fetch(
@@ -342,35 +349,42 @@ async function publish(env: Env): Promise<Response> {
 
   if (res.status !== 204) {
     console.error("GitHub dispatch falló", res.status, await res.text());
+    // Libera la reserva para que se pueda reintentar enseguida.
+    await env.DB.prepare("INSERT INTO meta (key, value) VALUES ('last_publish', ?1) ON CONFLICT(key) DO UPDATE SET value = excluded.value")
+      .bind(previous ? previous.value : "0")
+      .run();
     throw new HttpError(502, "No se pudo iniciar la publicación en GitHub.");
   }
-
-  await env.DB.prepare(
-    "INSERT INTO meta (key, value) VALUES ('last_publish', ?1) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-  )
-    .bind(String(Date.now()))
-    .run();
 
   return json({ ok: true });
 }
 
+async function cooldownRemaining(env: Env): Promise<number> {
+  const row = await env.DB.prepare("SELECT value FROM meta WHERE key = 'last_publish'").first<{ value: string }>();
+  if (!row) return 0;
+  const left = PUBLISH_COOLDOWN_SECONDS - (Date.now() - Number(row.value)) / 1000;
+  return left > 0 ? Math.ceil(left) : 0;
+}
+
 async function publishStatus(env: Env): Promise<Response> {
   if (!env.GITHUB_TOKEN) return json({ configured: false });
+  const cooldown = await cooldownRemaining(env);
 
   const res = await fetch(
     `https://api.github.com/repos/${env.GITHUB_REPO}/actions/workflows/${env.GITHUB_WORKFLOW}/runs?per_page=1`,
     { headers: githubHeaders(env) },
   );
-  if (!res.ok) return json({ configured: true, error: true });
+  if (!res.ok) return json({ configured: true, error: true, cooldown });
 
   const data = (await res.json()) as {
     workflow_runs?: { status: string; conclusion: string | null; created_at: string; updated_at: string }[];
   };
   const run = data.workflow_runs?.[0];
-  if (!run) return json({ configured: true, run: null });
+  if (!run) return json({ configured: true, run: null, cooldown });
 
   return json({
     configured: true,
+    cooldown, // segundos que faltan para poder publicar de nuevo
     run: {
       status: run.status, // queued | in_progress | completed
       conclusion: run.conclusion, // success | failure | cancelled | null

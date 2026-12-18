@@ -533,6 +533,7 @@
       <button type="button" class="btn primary" data-action="save" id="savebtn">Guardar cambios</button>
     </div>`;
     updateSaveBar();
+    updatePublishButton();
     window.scrollTo(0, y);
   }
 
@@ -594,14 +595,56 @@
     }
   }
 
+  // Bloqueo del botón: 60 s tras publicar (el Worker aplica el mismo límite).
+  const PUBLISH_LOCK_MS = 60000;
+  let lockUntil = 0;
+  let lockTimer = null;
+  let publishing = false;
+
+  function lockSeconds() {
+    return Math.max(0, Math.ceil((lockUntil - Date.now()) / 1000));
+  }
+
+  function updatePublishButton() {
+    const btn = document.querySelector('[data-action="publish"]');
+    if (!btn) return;
+    const left = lockSeconds();
+    btn.disabled = left > 0 || publishing;
+    btn.textContent = left > 0 ? `Publicado · espera ${left} s` : "Publicar cambios";
+  }
+
+  function startLock(ms) {
+    lockUntil = Date.now() + ms;
+    clearInterval(lockTimer);
+    updatePublishButton();
+    lockTimer = setInterval(() => {
+      updatePublishButton();
+      if (lockSeconds() <= 0) clearInterval(lockTimer);
+    }, 1000);
+  }
+
   async function publish() {
+    if (publishing || lockSeconds() > 0) return;
+    publishing = true;
+    updatePublishButton();
+    try {
+      await publishInner();
+    } finally {
+      publishing = false;
+      updatePublishButton();
+    }
+  }
+
+  async function publishInner() {
     if (state.dirty.size && !(await saveAll())) return;
     try {
       await api("/api/admin/publish", { method: "POST" });
+      startLock(PUBLISH_LOCK_MS);
       toast("Publicando… la web se actualizará en 1 o 2 minutos.");
       await refreshStatus();
       pollStatus();
     } catch (err) {
+      if (err.status === 429) startLock(PUBLISH_LOCK_MS);
       toast(err.message, "err", 8000);
     }
   }
@@ -614,6 +657,8 @@
     }
     const pill = document.getElementById("pill");
     if (pill) pill.outerHTML = statusPill();
+    const left = Number(state.status && state.status.cooldown) || 0;
+    if (left > lockSeconds()) startLock(left * 1000);
   }
   let polling = null;
   function pollStatus() {
