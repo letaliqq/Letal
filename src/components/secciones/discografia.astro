@@ -312,7 +312,7 @@ const enlaces = (d: Props["discos"][number]) =>
   }
   .disc-dialog::backdrop {
     background: rgba(0, 0, 0, 0.88);
-    backdrop-filter: blur(6px);
+    /* Sin desenfoque: con el fondo al 88% casi no se nota y pesa en teléfonos */
   }
   .disc-dialog-box {
     position: relative;

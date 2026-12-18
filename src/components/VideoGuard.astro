@@ -1,0 +1,54 @@
+---
+// Cuida la batería y la fluidez, sobre todo en el teléfono:
+// - un video solo se reproduce mientras se ve en pantalla (se pausa al salir);
+// - los videos de las secciones no se descargan hasta que se acerca el scroll;
+// - con "ahorro de datos" activado, los de las secciones no se descargan.
+---
+
+<script>
+  function initVideoGuard() {
+    const w = window as any;
+    if (w.__videoGuardDoc === document) return;
+    w.__videoGuardDoc = document;
+
+    const videos = Array.from(
+      document.querySelectorAll<HTMLVideoElement>(".hero-bg video, .parallax-wrapper video")
+    );
+    if (!videos.length) return;
+
+    const saveData = (navigator as any).connection?.saveData === true;
+    const play = (v: HTMLVideoElement) => {
+      delete v.dataset.off;
+      const p = v.play();
+      if (p && typeof p.catch === "function") p.catch(() => {});
+    };
+
+    const io = new IntersectionObserver(
+      (entries) => {
+        entries.forEach((e) => {
+          const v = e.target as HTMLVideoElement;
+          if (e.isIntersecting) {
+            if (v.dataset.lazy !== undefined && saveData) return;
+            play(v);
+          } else {
+            v.dataset.off = "1";
+            v.pause();
+          }
+        });
+      },
+      { rootMargin: "250px 0px" }
+    );
+    videos.forEach((v) => io.observe(v));
+
+    // Si la pestaña vuelve a verse, retoma solo los videos que están a la vista
+    document.addEventListener("visibilitychange", () => {
+      if (document.hidden) return;
+      videos.forEach((v) => {
+        const r = v.getBoundingClientRect();
+        if (r.bottom > -250 && r.top < window.innerHeight + 250 && !(v.dataset.lazy !== undefined && saveData)) play(v);
+      });
+    });
+  }
+  document.addEventListener("astro:page-load", initVideoGuard);
+  initVideoGuard();
+</script>

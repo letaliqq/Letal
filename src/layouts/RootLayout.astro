@@ -4,6 +4,7 @@ import { ClientRouter } from "astro:transitions";
 import LoadingIndicator from "astro-loading-indicator/component";
 import CursorEdge from "../components/CursorEdge.astro";
 import Motion from "../components/Motion.astro";
+import VideoGuard from "../components/VideoGuard.astro";
 
 const {
   title,
@@ -75,5 +76,6 @@ const jsonLd = {
     <slot />
     <CursorEdge />
     <Motion />
+    <VideoGuard />
   </body>
 </html>

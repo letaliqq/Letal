@@ -171,8 +171,8 @@ const sections: Seccion[] = (siteData.sections as any[])
           {sec.data.backgroundSrc && sec.data.backgroundType === "video" && (
             <div class="absolute inset-0 z-0 parallax-wrapper">
               <video
-                  preload="auto"
-                  autoplay
+                  preload="none"
+                  data-lazy
                   muted
                   loop
                   playsinline
@@ -247,18 +247,23 @@ const sections: Seccion[] = (siteData.sections as any[])
       v.dataset.loopGuard = "1";
       v.loop = true;
       v.muted = true;
+      // "off" = lo pausó VideoGuard porque salió de la pantalla (no hay que reanudarlo)
       v.addEventListener("pause", () => {
-        if (!document.hidden) v.play().catch(() => {});
+        if (!document.hidden && v.dataset.off === undefined) v.play().catch(() => {});
       });
       v.addEventListener("ended", () => {
         v.currentTime = 0;
-        v.play().catch(() => {});
+        if (v.dataset.off === undefined) v.play().catch(() => {});
       });
-      v.play().catch(() => {});
+      // Los videos de las secciones (data-lazy) los inicia VideoGuard cuando se acercan
+      if (v.dataset.lazy === undefined) v.play().catch(() => {});
     });
   }
   document.addEventListener("astro:page-load", initVideos);
   document.addEventListener("visibilitychange", () => {
-    if (!document.hidden) document.querySelectorAll<HTMLVideoElement>("video").forEach((v) => v.play().catch(() => {}));
+    if (!document.hidden)
+      document.querySelectorAll<HTMLVideoElement>("video").forEach((v) => {
+        if (v.dataset.off === undefined && v.dataset.lazy === undefined) v.play().catch(() => {});
+      });
   });
 </script>

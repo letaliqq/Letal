@@ -172,6 +172,15 @@ const lado = imagen_posicion === "izquierda" ? "izq" : imagen_posicion === "cent
     box-shadow: 0 0 3rem 2.5rem rgba(0, 0, 0, 0.62);
     pointer-events: none;
   }
+  /* Teléfonos: panel sin la sombra difuminada gigante (se repinta sobre el video) */
+  @media (max-width: 767px), (hover: none) {
+    .bio-texto::before {
+      box-shadow: none;
+      background: rgba(0, 0, 0, 0.7);
+      border-radius: 1rem;
+      inset: -0.75rem -0.5rem;
+    }
+  }
   .bio-destacado {
     margin: 0 0 2rem;
     font-size: clamp(1.4rem, 2.6vw, 2rem);

@@ -213,6 +213,12 @@ const { items, socials = [] } = Astro.props;
     backdrop-filter: blur(4px);
     transition: background 0.25s ease, color 0.25s ease, transform 0.25s ease, border-color 0.25s ease;
   }
+  @media (max-width: 767px), (hover: none) {
+    .social-btn {
+      backdrop-filter: none;
+      background: rgba(10, 10, 10, 0.7);
+    }
+  }
   .social-btn svg {
     width: 16px;
     height: 16px;

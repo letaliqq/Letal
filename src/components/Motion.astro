@@ -27,6 +27,19 @@
         filter: blur(0);
       }
     }
+    @media (max-width: 767px), (hover: none) {
+      /* En teléfonos la entrada del logo no usa desenfoque (pesa mucho) */
+      @keyframes motion-logo-in {
+        from {
+          opacity: 0;
+          transform: scale(0.96);
+        }
+        to {
+          opacity: 1;
+          transform: none;
+        }
+      }
+    }
     @keyframes motion-fade-in {
       from {
         opacity: 0;
@@ -291,6 +304,9 @@
       speed: parseFloat(media.dataset.speed || "0.4"),
     }));
 
+    // En teléfonos el fondo no se mueve al hacer scroll: el video ya consume bastante
+    const liviano = window.matchMedia("(max-width: 767px), (hover: none)").matches;
+
     let ticking = false;
     const update = () => {
       ticking = false;
@@ -301,9 +317,10 @@
         const p = Math.min(1, Math.max(0, y / (hero.offsetHeight * 0.75)));
         heroContent.style.opacity = String(1 - p);
         heroContent.style.translate = `0 ${(-p * 40).toFixed(1)}px`;
-        if (heroBg) heroBg.style.translate = `0 ${(y * 0.22).toFixed(1)}px`;
+        if (heroBg && !liviano) heroBg.style.translate = `0 ${(y * 0.22).toFixed(1)}px`;
       }
 
+      if (liviano) return;
       parallax.forEach(({ media, section, speed }) => {
         const r = section.getBoundingClientRect();
         if (r.bottom < -100 || r.top > h + 100) return;
