@@ -554,12 +554,173 @@ const {
     let pliegue = 1; // ancho de un pliegue
     let radio = 1; // alcance de la linterna
     let centro = { x: 0, y: 0, w: 1, h: 1 }; // punto alrededor del que se pasea el logo proyectado, y su tamaño
-    let tela: Capa; // los pliegues, iluminados
-    let sombras: Capa; // las sombras de los pliegues, para oscurecer el logo proyectado
+    let telaIzq: Capa; // la tela iluminada desde la izquierda
+    let telaDer: Capa; // y desde la derecha: la linterna mezcla las dos según de qué lado queda cada pliegue
+    let sombras: Capa; // las sombras y el grano de la tela, para oscurecer el logo proyectado
+    let aire = 0; // espacio alrededor del logo para el halo
+    let relieve: Float32Array; // altura de los pliegues a lo ancho: ondula el logo
+    let mitad: Capa; // mezcla de las dos luces
+    let rampa: Capa;
     let foco: Capa; // forma de la luz
     let haz: Capa; // lo que se ve dentro de la luz
-    let plano: Capa; // el logo sin deformar, a su tamaño final
-    let proy: Capa; // el logo deformado por la tela
+    let plano: Capa; // el logo convertido en luz, sin deformar
+    let poza: Capa; // resplandor de la proyección sobre los pliegues cercanos
+    let mancha: Capa; // forma de ese resplandor
+    let proy: Capa; // la proyección deformada por la tela
+
+    // Convierte el logo en luz: solo queda lo claro (lo oscuro no proyecta nada), con bordes suaves,
+    // un halo alrededor y un leve desfase de color, como el lente de un proyector
+    function encender() {
+      const w = Math.ceil(centro.w);
+      const h = Math.ceil(centro.h);
+      aire = Math.ceil(w * 0.2);
+      const pw = w + aire * 2;
+      const ph = h + aire * 2;
+      plano = nuevo(pw, ph);
+      proy = nuevo(pw, ph);
+      poza = nuevo(pw, ph);
+      mancha = nuevo(pw, ph);
+      if (!logo.complete || !logo.naturalWidth) return;
+
+      const base = nuevo(pw, ph);
+      base.g.drawImage(logo, aire, aire, w, h);
+      const d = base.g.getImageData(0, 0, pw, ph);
+      for (let i = 0; i < d.data.length; i += 4) {
+        const v = limitar(((d.data[i] + d.data[i + 1] + d.data[i + 2]) / 765 - 0.2) / 0.6, 0, 1);
+        d.data[i] = d.data[i + 1] = d.data[i + 2] = 255;
+        d.data[i + 3] *= v * v * (3 - 2 * v);
+      }
+      base.g.putImageData(d, 0, 0);
+
+      // Desenfoque: achicar y volver a agrandar
+      const difuminar = (de: Capa, n: number) => {
+        let a = de;
+        for (let f = 2; f <= n; f *= 2) {
+          const b = nuevo(pw / f, ph / f);
+          b.g.drawImage(a.c, 0, 0, b.c.width, b.c.height);
+          a = b;
+        }
+        for (let f = n / 2; f >= 1; f /= 2) {
+          const b = nuevo(pw / f, ph / f);
+          b.g.drawImage(a.c, 0, 0, b.c.width, b.c.height);
+          a = b;
+        }
+        return a;
+      };
+      const suave = difuminar(base, 2);
+      const halo = difuminar(base, 16);
+      const lejos = difuminar(base, 64);
+      const p = plano.g;
+      p.globalCompositeOperation = "lighter";
+      const des = 1.3 * esc;
+      for (const [color, dx] of [["#ff0000", -des], ["#00ff00", 0], ["#0000ff", des]] as const) {
+        const c = nuevo(pw, ph);
+        c.g.drawImage(suave.c, 0, 0);
+        c.g.globalCompositeOperation = "source-in";
+        c.g.fillStyle = color;
+        c.g.fillRect(0, 0, pw, ph);
+        p.drawImage(c.c, dx, 0);
+      }
+      p.globalAlpha = 0.45;
+      p.drawImage(halo.c, 0, 0);
+      p.globalAlpha = 1;
+      mancha.g.globalCompositeOperation = "lighter";
+      for (let i = 0; i < 4; i++) mancha.g.drawImage(lejos.c, 0, 0);
+      // y se apaga antes de llegar al borde, para que no se note un corte
+      mancha.g.globalCompositeOperation = "destination-in";
+      mancha.g.scale(pw / 2, ph / 2);
+      const fin = mancha.g.createRadialGradient(1, 1, 0, 1, 1, 1);
+      fin.addColorStop(0.45, "rgba(0,0,0,1)");
+      fin.addColorStop(0.75, "rgba(0,0,0,0.35)");
+      fin.addColorStop(1, "rgba(0,0,0,0)");
+      mancha.g.fillStyle = fin;
+      mancha.g.fillRect(0, 0, 2, 2);
+    }
+
+    // Fabrica la tela: terciopelo negro con pliegues irregulares, grano y una costura abajo.
+    // Los pliegues se calculan a media resolución (son suaves) y el grano se agrega a resolución completa.
+    function tejer() {
+      const w = Math.ceil(W / 2);
+      const h = Math.ceil(H / 2);
+      const pl = pliegue / 2;
+      const izq = nuevo(w, h);
+      const der = nuevo(w, h);
+      const som = nuevo(w, h);
+      const dIzq = izq.g.createImageData(w, h);
+      const dDer = der.g.createImageData(w, h);
+      const dSom = som.g.createImageData(w, h);
+      const alt = new Float32Array(w + 2);
+      relieve = new Float32Array(w);
+      const costura = h - Math.max(10, h * 0.045);
+      for (let y = 0; y < h; y++) {
+        const v = y / h;
+        for (let x = 0; x < w + 2; x++) {
+          const u = (x - 1) / pl;
+          // pliegues de distinto ancho, que se tuercen un poco y se dividen hacia abajo
+          const a = 6.2832 * (u + 0.34 * Math.sin(u * 0.9 + 1.3) + 0.15 * Math.sin(u * 2.3 + 0.4) + 0.07 * Math.sin(v * 3.2 + u * 1.7));
+          alt[x] = 0.72 * Math.cos(a) + 0.24 * (0.35 + 0.65 * v) * Math.cos(2 * a + 1.1 + v * 1.3) + 0.09 * Math.cos(1.6 * a + 2 + v * 4);
+        }
+        if (y === h >> 1) relieve.set(alt.subarray(1, w + 1));
+        // la costura: una línea hundida, y el dobladillo algo más opaco
+        const dist = Math.abs(y - costura);
+        const borde = dist < 1.5 ? 0.35 : y > costura ? 0.8 : 1;
+        for (let x = 0; x < w; x++) {
+          const pend = (alt[x + 2] - alt[x]) * 0.5 * pl * 0.24;
+          const nz = 1 / Math.sqrt(1 + pend * pend);
+          const nx = -pend * nz;
+          const hondo = limitar((alt[x + 1] + 1) / 2, 0, 1);
+          const oc = (0.1 + 0.9 * hondo * Math.sqrt(hondo)) * borde; // el fondo del pliegue queda en sombra
+          const roce = (1 - nz) * 2.2; // brillo del terciopelo en los costados
+          const k = (y * w + x) * 4;
+          for (const [d, lado] of [[dIzq, -1], [dDer, 1]] as const) {
+            const cara = nx * lado;
+            const dif = Math.max(0, cara * 0.78 + nz * 0.6);
+            const b = (235 * dif * Math.sqrt(dif) + 150 * roce * Math.max(0, cara)) * oc;
+            d.data[k] = b;
+            d.data[k + 1] = b;
+            d.data[k + 2] = b;
+            d.data[k + 3] = 255;
+          }
+          dSom.data[k + 3] = 225 * (1 - oc * nz); // el proyector alumbra de frente: los costados y el fondo reciben menos
+        }
+      }
+      izq.g.putImageData(dIzq, 0, 0);
+      der.g.putImageData(dDer, 0, 0);
+      som.g.putImageData(dSom, 0, 0);
+
+      // Grano: pelo del terciopelo, en trazos verticales cortos
+      const L = 256;
+      const grano = nuevo(L, L);
+      const dg = grano.g.createImageData(L, L);
+      for (let x = 0; x < L; x++) {
+        let hebra = Math.random();
+        for (let y = 0; y < L; y++) {
+          if (Math.random() < 0.3) hebra = Math.random();
+          dg.data[(y * L + x) * 4 + 3] = 40 + 95 * (0.6 * hebra + 0.4 * Math.random()) + (x % 3 === 0 ? 22 : 0);
+        }
+      }
+      grano.g.putImageData(dg, 0, 0);
+      // Manchas grandes y suaves: desgaste de la tela
+      const uso = nuevo(18, 12);
+      const du = uso.g.createImageData(18, 12);
+      for (let i = 3; i < du.data.length; i += 4) du.data[i] = Math.random() * 105;
+      uso.g.putImageData(du, 0, 0);
+
+      const terminar = (base: Capa, fuerza = 1) => {
+        const f = nuevo(W, H);
+        f.g.imageSmoothingQuality = "high";
+        f.g.drawImage(base.c, 0, 0, W, H);
+        f.g.globalAlpha = fuerza;
+        f.g.drawImage(uso.c, 0, 0, W, H);
+        f.g.fillStyle = f.g.createPattern(grano.c, "repeat")!;
+        f.g.fillRect(0, 0, W, H);
+        f.g.globalAlpha = 1;
+        return f;
+      };
+      telaIzq = terminar(izq);
+      telaDer = terminar(der);
+      sombras = terminar(som, 0.45);
+    }
 
     function medir() {
       const w = telon!.clientWidth;
@@ -574,21 +735,7 @@ const {
       const altura = ancho * (948 / 1222); // proporción del logo
       centro = { x: (W - ancho) / 2, y: H * 0.44 - altura / 2, w: ancho, h: altura };
 
-      tela = nuevo(W, H);
-      sombras = nuevo(W, 1);
-      for (let px = 0; px < W; px += pliegue) {
-        const luz = tela.g.createLinearGradient(px, 0, px + pliegue, 0);
-        const som = sombras.g.createLinearGradient(px, 0, px + pliegue, 0);
-        // posición dentro del pliegue, brillo de la tela, sombra sobre el logo
-        for (const [p, b, s] of [[0, 4, 0.5], [0.3, 38, 0.18], [0.48, 84, 0], [0.66, 34, 0.2], [1, 4, 0.5]]) {
-          luz.addColorStop(p, `rgb(${b},${b},${b})`);
-          som.addColorStop(p, `rgba(0,0,0,${s})`);
-        }
-        tela.g.fillStyle = luz;
-        tela.g.fillRect(px, 0, pliegue + 1, H);
-        sombras.g.fillStyle = som;
-        sombras.g.fillRect(px, 0, pliegue, 1);
-      }
+      if (!telaIzq || telaIzq.c.width !== W || telaIzq.c.height !== H) tejer(); // solo si cambió el tamaño
 
       const d = radio * 2;
       foco = nuevo(d, d);
@@ -600,25 +747,41 @@ const {
       foco.g.fillStyle = l;
       foco.g.fillRect(0, 0, d, d);
       haz = nuevo(d, d);
-      proy = nuevo(centro.w, centro.h * 1.16);
-      plano = nuevo(centro.w, centro.h);
-      if (logo.complete && logo.naturalWidth) plano.g.drawImage(logo, 0, 0, plano.c.width, plano.c.height);
+      mitad = nuevo(d, d);
+      rampa = nuevo(d, 1);
+      const r = rampa.g.createLinearGradient(0, 0, d, 0);
+      r.addColorStop(0.3, "rgba(0,0,0,0)");
+      r.addColorStop(0.7, "rgba(0,0,0,1)");
+      rampa.g.fillStyle = r;
+      rampa.g.fillRect(0, 0, d, 1);
+      encender();
     }
 
-    // Dibuja el logo ondulado por la tela y con la sombra de los pliegues. "x" es dónde va en la pantalla
-    function proyectar(x: number, s: number) {
+    // Dibuja la proyección ondulada por la tela, apagada en el fondo de los pliegues. "x" e "y" son dónde va en la pantalla
+    function proyectar(x: number, y: number, s: number) {
       const { c, g: p } = proy;
+      const { width: w, height: h } = c;
       p.globalCompositeOperation = "source-over";
-      p.clearRect(0, 0, c.width, c.height);
-      const col = 3;
-      const margen = centro.h * 0.08;
-      for (let i = 0; i < c.width; i += col) {
-        const u = ((x + i) / pliegue) * Math.PI * 2;
-        const dy = Math.sin(u) * centro.h * 0.018 + Math.sin(u * 0.31 - s * 1.7) * centro.h * 0.035;
-        p.drawImage(plano.c, i, 0, col, plano.c.height, i, margen + dy, col, plano.c.height);
+      p.clearRect(0, 0, w, h);
+      const col = 2;
+      for (let i = 0; i < w; i += col) {
+        const alt = relieve[limitar(Math.round((x + i) / 2), 0, relieve.length - 1)];
+        const dy = alt * centro.h * 0.02 + Math.sin(((x + i) / pliegue) * 1.95 - s * 1.7) * centro.h * 0.025;
+        p.drawImage(plano.c, i, 0, col, h, i, dy, col, h);
       }
       p.globalCompositeOperation = "source-atop";
-      p.drawImage(sombras.c, x, 0, c.width, 1, 0, 0, c.width, c.height);
+      p.drawImage(sombras.c, -x, -y);
+      // La luz se derrama sobre la tela que rodea al logo
+      const z = poza.g;
+      z.globalCompositeOperation = "source-over";
+      z.clearRect(0, 0, w, h);
+      z.drawImage(telaIzq.c, -x, -y);
+      z.globalCompositeOperation = "destination-in";
+      z.drawImage(mancha.c, 0, 0);
+      p.globalCompositeOperation = "lighter";
+      p.globalAlpha = 0.75;
+      p.drawImage(poza.c, 0, 0);
+      p.globalAlpha = 1;
     }
 
     // Linterna: sigue al puntero o al dedo; si nadie la mueve, recorre sola el telón
@@ -641,13 +804,13 @@ const {
     let alCaer = () => {};
     let logoX = 0; // posición del logo proyectado
     let logoY = 0;
+    let par = 0;
 
     function cuadro(ahora: number) {
       if (!telon!.isConnected) return;
       const dt = limitar((ahora - antes) / 1000, 0, 0.1);
       antes = ahora;
       const s = quieto ? 0 : Math.max(0, ahora - inicio) / 1000;
-      const margenY = centro.h * 0.08;
 
       // El logo se pasea por el telón; al tocar, se queda donde está y cae con la tela
       if (!toque) {
@@ -656,9 +819,12 @@ const {
         logoX = Math.sin(s * 0.55) * libreX;
         logoY = Math.sin(s * 0.83 + 0.6) * libreY;
       }
-      const lx = centro.x + logoX;
-      const ly = centro.y + logoY - margenY;
-      proyectar(lx, s);
+      const lx = Math.round(centro.x + logoX - aire);
+      const ly = Math.round(centro.y + logoY - aire);
+      // Leve parpadeo de la lámpara
+      const brillo = quieto ? 0.95 : 0.93 + 0.04 * Math.sin(s * 13) * Math.sin(s * 3.1) + 0.03 * Math.sin(s * 1.9);
+      // La proyección se mueve lento: basta con recalcularla en un cuadro de cada dos, y no cambia durante la caída
+      if (!toque && par++ % 2 === 0) proyectar(lx, ly, s);
 
       if (toque) {
         const c = Math.max(0, ahora - toque) / 1000;
@@ -674,24 +840,33 @@ const {
 
         g.fillStyle = "#000";
         g.fillRect(0, 0, W, H);
-        g.globalAlpha = 0.2; // proyección tenue, visible sin la linterna
-        g.drawImage(proy.c, lx, ly);
-        g.globalAlpha = 1;
         // Lo que ilumina la linterna: pliegues y logo, recortados con la forma de la luz
         const ox = luz.x - radio;
         const oy = luz.y - radio;
         const z = haz.g;
         z.globalCompositeOperation = "source-over";
         z.clearRect(0, 0, haz.c.width, haz.c.height);
-        z.drawImage(tela.c, -ox, -oy);
-        z.drawImage(proy.c, lx - ox, ly - oy);
-        z.globalCompositeOperation = "lighter"; // el logo brilla bajo la luz
-        z.globalAlpha = 0.35;
+        z.drawImage(telaDer.c, -ox, -oy); // a la izquierda de la luz, los pliegues la reciben por la derecha
+        const m = mitad.g;
+        m.globalCompositeOperation = "source-over";
+        m.clearRect(0, 0, mitad.c.width, mitad.c.height);
+        m.drawImage(telaIzq.c, -ox, -oy);
+        m.globalCompositeOperation = "destination-in";
+        m.drawImage(rampa.c, 0, 0, mitad.c.width, mitad.c.height);
+        z.drawImage(mitad.c, 0, 0);
+        z.globalCompositeOperation = "lighter"; // donde apunta la linterna, la proyección se aviva
+        z.globalAlpha = 0.45;
         z.drawImage(proy.c, lx - ox, ly - oy);
         z.globalAlpha = 1;
         z.globalCompositeOperation = "destination-in";
         z.drawImage(foco.c, 0, 0);
         g.drawImage(haz.c, ox, oy);
+        // La proyección es luz: se suma a lo que haya en la tela
+        g.globalCompositeOperation = "lighter";
+        g.globalAlpha = brillo;
+        g.drawImage(proy.c, lx, ly);
+        g.globalAlpha = 1;
+        g.globalCompositeOperation = "source-over";
       }
       requestAnimationFrame(cuadro);
     }
@@ -714,14 +889,17 @@ const {
         g.fillRect(x, y, col, H - y);
         // Mientras cae, los pliegues se insinúan y se mecen de lado
         const sx = limitar(x + Math.sin(fase * 0.7 + 1) * 14 * esc * suelta, 0, W - col);
-        g.globalAlpha = suelta * (0.34 + 0.16 * Math.cos(fase));
-        g.drawImage(tela.c, sx, 0, col, H, x, y, col, H);
+        g.globalAlpha = suelta * (0.4 + 0.16 * Math.cos(fase));
+        g.drawImage((ladoIzq ? telaIzq : telaDer).c, sx, 0, col, H, x, y, col, H);
         g.globalAlpha = 1;
         // El logo cae pegado a la tela
         const px = sx - lx;
         if (px >= 0 && px <= proy.c.width - col) {
-          g.globalAlpha = 0.2 + 0.5 * suelta;
-          g.drawImage(proy.c, px, 0, col, proy.c.height, x, y + ly, col, proy.c.height);
+          const corte = Math.max(0, -ly); // nada de luz por encima del borde de la tela
+          g.globalCompositeOperation = "lighter";
+          g.globalAlpha = 0.95;
+          g.drawImage(proy.c, px, corte, col, proy.c.height - corte, x, y + ly + corte, col, proy.c.height - corte);
+          g.globalCompositeOperation = "source-over";
           g.globalAlpha = 1;
         }
         g.fillStyle = `rgba(150,150,150,${(suelta * 0.35).toFixed(3)})`; // borde superior
