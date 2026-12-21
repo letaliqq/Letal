@@ -134,6 +134,56 @@
   }
 
   /* ------------------------------ Imágenes y videos ------------------------------ */
+  /* ---- Tamaño de los archivos ----
+     Los subidos desde el panel vienen en la lista del almacenamiento; los antiguos del proyecto (/images/…) se consultan a la web. */
+  const sizes = new Map(); // dirección -> bytes (null: se está consultando o no se pudo saber)
+  // Desde qué peso conviene avisar, en MB
+  const HEAVY_MB = { image: 1, video: 8, audio: 8 };
+  const sizeTxt = (url) => {
+    const b = sizes.get(url);
+    if (!b) return "";
+    return b < 1048576 ? `${Math.max(1, Math.round(b / 1024))} KB` : `${(b / 1048576).toFixed(1).replace(".", ",")} MB`;
+  };
+  const isHeavy = (url, kind) => (sizes.get(url) || 0) > HEAVY_MB[kind] * 1048576;
+  function sizeInner(url, kind, long) {
+    const txt = sizeTxt(url);
+    if (!txt) return "";
+    const heavy = isHeavy(url, kind);
+    return `<span class="fsize ${heavy ? "heavy" : ""}">${long ? "Tamaño: " : ""}${txt}${heavy ? (long ? " · pesado para celulares, conviene comprimirlo" : " · pesado") : ""}</span>`;
+  }
+  // "long": línea completa bajo la vista previa; si no, versión corta para las filas
+  const sizeHtml = (url, kind, long = true) => (url ? `<span data-size="${esc(url)}" data-size-kind="${kind}" ${long ? "data-size-long" : ""}>${sizeInner(url, kind, long)}</span>` : "");
+  function fillSizes() {
+    $app.querySelectorAll("[data-size]").forEach((el) => {
+      const url = el.dataset.size;
+      el.innerHTML = sizeInner(url, el.dataset.sizeKind, "sizeLong" in el.dataset);
+      if (url.startsWith("/") && !sizes.has(url)) void askSize(url);
+    });
+    refreshBlockMeta();
+  }
+  async function askSize(url) {
+    sizes.set(url, null);
+    try {
+      const r = await fetch(previewSrc(url), { method: "HEAD" });
+      const n = r.ok ? Number(r.headers.get("Content-Length")) : 0;
+      if (n > 0) {
+        sizes.set(url, n);
+        fillSizes();
+      }
+    } catch (_) {} // sin conexión con la web: simplemente no se muestra
+  }
+  async function loadSizes() {
+    try {
+      let cursor = "";
+      do {
+        const r = await api(`/api/admin/media${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ""}`);
+        for (const f of r.items) sizes.set(f.url, f.size);
+        cursor = r.cursor;
+      } while (cursor);
+    } catch (_) {} // es solo informativo: si falla, el panel sigue igual
+    fillSizes();
+  }
+
   async function compressImage(file, maxSide = 1600, quality = 0.82) {
     if (!file.type.startsWith("image/")) throw new Error("Elige un archivo de imagen.");
     let bmp;
@@ -171,7 +221,10 @@
         try {
           data = JSON.parse(xhr.responseText);
         } catch (_) {}
-        if (xhr.status >= 200 && xhr.status < 300 && data && data.url) resolve(data.url);
+        if (xhr.status >= 200 && xhr.status < 300 && data && data.url) {
+          sizes.set(data.url, data.size);
+          resolve(data.url);
+        }
         else reject(new Error((data && data.error) || `Error ${xhr.status} al subir el archivo.`));
       };
       xhr.onerror = () => reject(new Error("Se cortó la conexión al subir el archivo."));
@@ -293,6 +346,7 @@
       <span class="label">${esc(label)}</span>
       ${hint ? `<span class="muted">${esc(hint)}</span>` : ""}
       ${url ? `<img class="preview ${square ? "square" : ""}" src="${esc(previewSrc(url))}" alt="" loading="lazy" />` : `<div class="preview empty ${square ? "square" : ""}">Sin imagen</div>`}
+      ${sizeHtml(url, "image")}
       <div class="row">
         <button type="button" class="btn small" data-action="upload-image" data-path="${esc(path)}" data-max="${max}">${url ? "Cambiar imagen" : "Subir imagen"}</button>
         ${url ? `<button type="button" class="btn small danger" data-action="clear" data-path="${esc(path)}">Quitar</button>` : ""}
@@ -307,6 +361,7 @@
       <span class="label">${esc(label)}</span>
       ${hint ? `<span class="muted">${esc(hint)}</span>` : ""}
       ${url ? `<video class="preview" src="${esc(previewSrc(url))}" muted loop playsinline controls preload="metadata"></video>` : `<div class="preview empty">Sin video</div>`}
+      ${sizeHtml(url, "video")}
       <div class="row">
         <button type="button" class="btn small" data-action="upload-video" data-path="${esc(path)}">${url ? "Cambiar video" : "Subir video"}</button>
         ${url ? `<button type="button" class="btn small danger" data-action="clear" data-path="${esc(path)}">Quitar</button>` : ""}
@@ -330,7 +385,7 @@
       ${help(`Es la imagen o el video que se ve detrás de esta sección. Sube cualquiera de los dos: el panel detecta cuál es. Los videos se repiten sin parar y sin sonido (MP4 o WebM, menos de ${MAX_VIDEO_MB} MB); las imágenes se ajustan solas. “Intensidad del fondo” lo aclara u oscurece para que el texto se lea bien. Si cambias el fondo, el anterior deja de usarse pero sigue guardado en el almacenamiento.`, "Cómo funciona el fondo")}
       <div class="img-field">
         ${preview}
-        ${src ? `<span class="muted">Detectado: ${type === "video" ? "video" : "imagen"}</span>` : ""}
+        ${src ? `<span class="muted">Detectado: ${type === "video" ? "video" : "imagen"}</span>${sizeHtml(src, type)}` : ""}
         <div class="row">
           <button type="button" class="btn small" data-action="upload-bg" data-path="${esc(p)}">${src ? "Cambiar fondo" : "Subir imagen o video"}</button>
           ${src ? `<button type="button" class="btn small danger" data-action="clear-bg" data-path="${esc(p)}">Quitar</button>` : ""}
@@ -356,11 +411,11 @@
     if (key.startsWith("settings.")) {
       const b = `sections.${key.slice(9)}`;
       const src = get(`${b}.background.src`);
-      const fondo = src ? (get(`${b}.background.type`) === "image" ? "imagen" : "video") : "sin fondo";
+      const fondo = src ? (get(`${b}.background.type`) === "image" ? "imagen" : "video") + (sizeTxt(src) ? ` (${sizeTxt(src)})` : "") : "sin fondo";
       return `${get(`${b}.visible`) !== false ? "Visible en la web" : "Oculta"} · Fondo: ${fondo}`;
     }
     if (key === "hero.texto") return get("hero.bloquear") !== false ? "Con bloqueo hasta tocar el logo" : "Sin bloqueo";
-    if (key === "hero.fondo") return get("hero.videoSrc") ? "Video" : get("hero.backgroundImage") ? "Imagen" : "Sin fondo";
+    if (key === "hero.fondo") return get("hero.videoSrc") ? "Video" + (sizeTxt(get("hero.videoSrc")) ? ` (${sizeTxt(get("hero.videoSrc"))}${isHeavy(get("hero.videoSrc"), "video") ? ", pesado" : ""})` : "") : get("hero.backgroundImage") ? "Imagen" : "Sin fondo";
     if (key === "musica") {
       const b = "sections.musica";
       const n = (get(`${b}.tracks`) || []).length;
@@ -440,7 +495,7 @@
     const n = contarTiempos(it.canciones);
     const origen = it.tipo === "youtube" ? (it.youtube ? "YouTube" : "YouTube sin enlace") : it.src ? "Archivo" : "Sin archivo";
     const tramo = n ? ` · ${n} canciones` : it.inicio || it.fin ? ` · ${esc(it.inicio || "0:00")}–${esc(it.fin || "final")}` : "";
-    return { title: `${i + 1}. ${esc(it.titulo || "Canción sin título")}`, meta: origen + tramo, thumb: "" };
+    return { title: `${i + 1}. ${esc(it.titulo || "Canción sin título")}`, meta: origen + tramo + (it.tipo !== "youtube" && it.src ? ` ${sizeHtml(it.src, "audio", false)}` : ""), thumb: "" };
   }
 
   // Elemento de una lista: una fila compacta que se abre al tocarla (se abre uno a la vez).
@@ -529,7 +584,7 @@
         ${img.image ? `<img class="prow-thumb" src="${esc(previewSrc(img.image))}" alt="" loading="lazy" />` : `<span class="prow-thumb empty"></span>`}
         <span class="prow-main">
           <strong>${esc(img.title || "Sin título")}</strong>
-          <span class="muted">${esc(img.album || "Sin álbum")}</span>
+          <span class="muted">${esc(img.album || "Sin álbum")} ${sizeHtml(img.image, "image", false)}</span>
         </span>
         <span class="prow-date">${esc(dateTxt(img.date))}</span>
         <span class="chip ${img.category ? "" : "off"}">${esc(img.category || "sin categoría")}</span>
@@ -870,6 +925,7 @@
             : `<div class="img-field">
           <span class="label">Archivo</span>
           ${t.src ? `<audio class="audio-preview" src="${esc(previewSrc(t.src))}" controls preload="none" style="width:100%"></audio>` : `<div class="preview empty">Sin archivo</div>`}
+          ${sizeHtml(t.src, "audio")}
           <div class="row"><button type="button" class="btn small" data-action="upload-audio" data-path="${p}">${t.src ? "Cambiar archivo" : "Subir canción"}</button></div>
         </div>`
         }
@@ -1049,6 +1105,7 @@
       nav.scrollLeft = cur.offsetLeft - (nav.clientWidth - cur.offsetWidth) / 2;
     }
     window.scrollTo(0, y);
+    fillSizes();
     if (state.focusNew) {
       const { list, i } = state.focusNew;
       state.focusNew = null;
@@ -1610,6 +1667,7 @@
       state.dirty.clear();
       await refreshStatus();
       render();
+      void loadSizes();
     } catch (err) {
       if (err.status === 403) fullMessage("Sin acceso", "Esta cuenta no tiene permiso para administrar la web.");
       else if (err.status === 401) fullMessage("Sesión vencida", "Recarga la página para volver a iniciar sesión.");

@@ -265,3 +265,8 @@ details.more[open] > summary::before { content: "−"; }
 
 /* Frase de introducción bajo el título de cada pestaña */
 .intro { margin: -6px 0 0; color: var(--muted); font-size: .96rem; line-height: 1.45; }
+
+/* Tamaño de los archivos */
+.fsize { color: var(--muted); font-size: .86rem; font-weight: 400; }
+.fsize.heavy { color: var(--warn); font-weight: 600; }
+.fold-meta .fsize::before, .prow-main .fsize::before { content: "· "; }

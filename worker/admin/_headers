@@ -3,4 +3,4 @@
   X-Content-Type-Options: nosniff
   Referrer-Policy: strict-origin-when-cross-origin
   Permissions-Policy: camera=(), microphone=(), geolocation=()
-  Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' https: data: blob: http://localhost:*; media-src 'self' https: blob: http://localhost:*; connect-src 'self' https://www.youtube.com; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'
+  Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' https: data: blob: http://localhost:*; media-src 'self' https: blob: http://localhost:*; connect-src 'self' https://www.youtube.com https://letaliqq.com http://localhost:*; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'
