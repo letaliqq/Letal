@@ -15,8 +15,7 @@ interface Props {
   backgroundImage?: ImageMetadata | string;
   videoSrc?: string;
   scrollTarget?: string;
-  logoTarget?: string; // a dónde baja el logo al tocarlo (por ejemplo "#noticias"); sin valor, el logo no baja
-  lock?: boolean; // bloquea el desplazamiento hasta que se toque el logo
+  lock?: boolean; // telón de entrada: cubre la web hasta que se toca
   socials?: Social[];
 }
 
@@ -29,12 +28,9 @@ const {
   backgroundImage,
   videoSrc,
   scrollTarget = "#galeria",
-  logoTarget = "",
   lock = false,
   socials = [],
 } = Astro.props;
-
-const LogoTag = logoTarget ? "a" : lock ? "button" : "div";
 
 // El campo "título" del panel es la frase corta que acompaña al logo.
 ---
@@ -64,28 +60,15 @@ const LogoTag = logoTarget ? "a" : lock ? "button" : "div";
     {title && <p class="hero-tagline">{title}</p>}
 
     <h1 class="hero-logo">
-      {/* Con destino (Noticias) el logo es un enlace que baja a esa sección y, si está bloqueada, la abre. Sin destino, y bloqueada, es solo el botón que la abre */}
-      <LogoTag
-        class="hero-logo-link"
-        {...(logoTarget
-          ? { href: logoTarget, "aria-label": "LETAL: ir a Noticias", "data-hero-enter": "" }
-          : lock
-            ? { type: "button", "aria-label": "LETAL: entrar a la web", "data-hero-enter": "" }
-            : {})}
-      >
-        <Image
-          src={LogoLetal}
-          alt="LETAL"
-          widths={[480, 760, 1100]}
-          sizes="(min-width: 1024px) 760px, 80vw"
-          loading="eager"
-          decoding="async"
-        />
-      </LogoTag>
+      <Image
+        src={LogoLetal}
+        alt="LETAL"
+        widths={[480, 760, 1100]}
+        sizes="(min-width: 1024px) 760px, 80vw"
+        loading="eager"
+        decoding="async"
+      />
     </h1>
-    {/* Indicación para quien no sabe que debe tocar el logo; se desvanece al abrir (conserva su espacio) */}
-    {lock && <p class="hero-enter">Toca el logo para entrar</p>}
-
     {
       (primaryButtonText || secondaryButtonText) && (
         <div class="hero-actions">
@@ -137,6 +120,9 @@ const LogoTag = logoTarget ? "a" : lock ? "button" : "div";
 
   <noscript>
     <style is:inline>
+      .telon {
+        display: none !important;
+      }
       .hero[data-hero-lock="1"] .hero-bg video,
       .hero[data-hero-lock="1"] .hero-img,
       .hero[data-hero-lock="1"] .hero-img-tag {
@@ -153,6 +139,25 @@ const LogoTag = logoTarget ? "a" : lock ? "button" : "div";
     </svg>
   </a>
 </section>
+
+{
+  lock && (
+    <button type="button" class="telon" data-telon aria-label="LETAL: entrar a la web">
+      <svg class="telon-borde" viewBox="0 0 1200 40" preserveAspectRatio="none" aria-hidden="true">
+        <path d="M0 40V22C50 2 100 2 150 22S250 42 300 22 400 2 450 22 550 42 600 22 700 2 750 22 850 42 900 22 1000 2 1050 22 1150 42 1200 22V40Z" />
+      </svg>
+      <span class="telon-tela" aria-hidden="true" />
+      <span class="telon-frente">
+        <Image src={LogoLetal} alt="" widths={[480, 760, 1100]} sizes="(min-width: 1024px) 760px, 80vw" loading="eager" decoding="async" />
+        <span class="telon-texto">Toca para entrar</span>
+      </span>
+    </button>
+  )
+}
+{/* Si llega con un enlace a una sección (#eventos) no hay telón: se quita antes de que se vea */}
+<script is:inline>
+  if (location.hash) document.querySelector("[data-telon]")?.remove();
+</script>
 
 <style>
   .hero {
@@ -191,6 +196,7 @@ const LogoTag = logoTarget ? "a" : lock ? "button" : "div";
   .hero[data-hero-lock="1"] .hero-img,
   .hero[data-hero-lock="1"] .hero-bg :global(.hero-img-tag) {
     opacity: 0;
+    transition-duration: 1.4s;
   }
   :global(html.hero-open) .hero[data-hero-lock="1"] .hero-bg video,
   :global(html.hero-open) .hero[data-hero-lock="1"] .hero-img,
@@ -286,26 +292,72 @@ const LogoTag = logoTarget ? "a" : lock ? "button" : "div";
     opacity: 0;
     pointer-events: none;
   }
-  .hero-enter {
-    margin: 1.1rem 0 0;
+  .hero-logo :global(img) {
+    display: block;
+    height: auto;
+    /* Ancho: limitado por el ancho y por la altura de la pantalla, para que siempre quepa */
+    width: min(78vw, calc(50svh * 1.289), 760px);
+    opacity: var(--logo-opacity);
+    filter: brightness(var(--logo-brightness)) contrast(1.05) drop-shadow(0 0 28px rgba(255, 255, 255, 0.08)) drop-shadow(0 14px 38px rgba(0, 0, 0, 0.7));
+  }
+
+  /* ---------- Telón de entrada ---------- */
+  .telon {
+    position: fixed;
+    inset: 0;
+    z-index: 1000; /* sobre la barra lateral y el reproductor */
+    display: grid;
+    place-items: center;
+    width: 100%;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    -webkit-tap-highlight-color: transparent;
+  }
+  /* La tela: pliegues verticales, sombra arriba y abajo */
+  .telon-tela {
+    position: absolute;
+    inset: 0;
+    background:
+      linear-gradient(to bottom, rgba(0, 0, 0, 0.75) 0%, rgba(0, 0, 0, 0) 24%, rgba(0, 0, 0, 0) 70%, rgba(0, 0, 0, 0.85) 100%),
+      radial-gradient(ellipse 60% 55% at 50% 45%, rgba(255, 255, 255, 0.07), rgba(0, 0, 0, 0) 70%),
+      repeating-linear-gradient(90deg, #050505 0, #161616 2.6vw, #2a2a2a 3.8vw, #141414 5.2vw, #050505 8vw);
+  }
+  /* Borde ondulado: asoma por arriba cuando la tela cae */
+  .telon-borde {
+    position: absolute;
+    left: 0;
+    bottom: calc(100% - 1px);
+    width: 100%;
+    height: 40px;
+    fill: #0d0d0d;
+  }
+  .telon-frente {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: clamp(1.25rem, 4vh, 2.25rem);
+  }
+  .telon-frente :global(img) {
+    display: block;
+    height: auto;
+    width: min(78vw, calc(50svh * 1.289), 760px);
+    filter: drop-shadow(0 18px 34px rgba(0, 0, 0, 0.85));
+  }
+  .telon-texto {
     font-family: "Space Mono", ui-monospace, monospace;
-    font-size: 0.7rem;
+    font-size: 0.72rem;
     letter-spacing: 0.3em;
+    padding-left: 0.3em;
     text-transform: uppercase;
-    color: rgba(255, 255, 255, 0.75);
-    text-shadow: 0 2px 12px rgba(0, 0, 0, 0.9);
-    animation: hero-enter-pulse 2.4s ease-in-out infinite;
+    color: rgba(255, 255, 255, 0.85);
+    animation: telon-pulso 2.4s ease-in-out infinite;
   }
-  /* Al abrir, el texto se desvanece pero conserva su espacio: así el logo no se mueve */
-  .hero-enter {
-    transition: opacity 0.4s ease;
-  }
-  :global(html:not(.hero-locked)) .hero-enter {
-    visibility: hidden;
-    opacity: 0;
-    animation: none;
-  }
-  @keyframes hero-enter-pulse {
+  @keyframes telon-pulso {
     0%,
     100% {
       opacity: 0.35;
@@ -314,38 +366,25 @@ const LogoTag = logoTarget ? "a" : lock ? "button" : "div";
       opacity: 1;
     }
   }
+  .telon:focus-visible .telon-texto {
+    outline: 1px solid rgba(255, 255, 255, 0.6);
+    outline-offset: 10px;
+  }
+  /* La caída: toma velocidad como una tela que se suelta */
+  .telon.cae {
+    pointer-events: none;
+    transform: translateY(calc(100% + 40px));
+    transition: transform 1.25s cubic-bezier(0.55, 0, 0.8, 0.35);
+  }
   @media (prefers-reduced-motion: reduce) {
-    .hero-enter {
+    .telon-texto {
       animation: none;
     }
-  }
-  .hero-logo-link {
-    display: block;
-    line-height: 0;
-    padding: 0;
-    margin: 0;
-    border: 0;
-    background: none;
-    color: inherit;
-    font: inherit;
-    /* Sin "cursor" propio: el cursor personalizado de la banda (global.css) manda en enlaces y botones */
-    -webkit-tap-highlight-color: transparent;
-  }
-  /* Botón ya abierto: queda como imagen, con el cursor normal de la banda */
-  button.hero-logo-link:disabled {
-    cursor: var(--cursor-default);
-  }
-  .hero-logo-link:focus-visible {
-    outline: 1px solid rgba(255, 255, 255, 0.6);
-    outline-offset: 8px;
-  }
-  .hero-logo :global(img) {
-    display: block;
-    height: auto;
-    /* Ancho: limitado por el ancho y por la altura de la pantalla, para que siempre quepa */
-    width: min(78vw, calc(50svh * 1.289), 760px);
-    opacity: var(--logo-opacity);
-    filter: brightness(var(--logo-brightness)) contrast(1.05) drop-shadow(0 0 28px rgba(255, 255, 255, 0.08)) drop-shadow(0 14px 38px rgba(0, 0, 0, 0.7));
+    .telon.cae {
+      transform: none;
+      opacity: 0;
+      transition: opacity 0.4s ease;
+    }
   }
 
   .hero-actions {
@@ -459,23 +498,12 @@ const LogoTag = logoTarget ? "a" : lock ? "button" : "div";
     if (!hero || hero.dataset.lockReady) return;
     hero.dataset.lockReady = "1";
 
-    // El logo-enlace baja a su sección sin dejar "#noticias" en la dirección (así, al recargar, la portada vuelve a bloquearse)
-    const logoLink = hero.querySelector<HTMLAnchorElement>("a.hero-logo-link");
-    logoLink?.addEventListener("click", (e) => {
-      const id = (logoLink.getAttribute("href") || "").replace(/^#/, "");
-      const destino = id ? document.getElementById(id) : null;
-      if (!destino) return;
-      e.preventDefault();
-      const quieto = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-      destino.scrollIntoView({ behavior: quieto ? "auto" : "smooth", block: "start" });
-    });
     if (hero.dataset.heroLock !== "1") return;
 
-    // Se bloquea en cada carga (también al recargar). Única excepción: si llega con un enlace a una sección (#eventos)
-    const logo = hero.querySelector<HTMLElement>("[data-hero-enter]");
-    const logoBtn = logo instanceof HTMLButtonElement ? logo : null; // solo el botón se desactiva; el enlace sigue bajando a Noticias
-    if (location.hash) {
-      if (logoBtn) logoBtn.disabled = true; // no hay bloqueo en esta visita: el botón no hace nada
+    // El telón sale en cada carga (también al recargar). Única excepción: si llega con un enlace a una sección (#eventos)
+    const telon = document.querySelector<HTMLButtonElement>("[data-telon]");
+    if (location.hash || !telon) {
+      telon?.remove();
       html.classList.add("hero-open"); // el fondo se ve de inmediato
       return;
     }
@@ -487,12 +515,16 @@ const LogoTag = logoTarget ? "a" : lock ? "button" : "div";
 
     html.classList.add("hero-locked");
     // Se frena todo lo que desplaza la página (salvo sobre el reproductor)
-    const onTouch = (e: TouchEvent) => {
-      if (!(e.target as Element | null)?.closest?.("[data-music]")) e.preventDefault();
-    };
+    const onTouch = (e: TouchEvent) => e.preventDefault();
     const onWheel = (e: Event) => e.preventDefault();
     const SCROLL_KEYS = new Set([" ", "PageDown", "PageUp", "End", "Home", "ArrowDown", "ArrowUp"]);
     const onKey = (e: KeyboardEvent) => {
+      // Con el telón puesto, el tabulador no pasa a lo que está tapado
+      if (e.key === "Tab") {
+        e.preventDefault();
+        telon.focus();
+        return;
+      }
       if (!SCROLL_KEYS.has(e.key)) return;
       if ((e.target as Element | null)?.closest?.("button,a,input,textarea,select")) return; // no se estorba a los controles
       e.preventDefault();
@@ -506,80 +538,29 @@ const LogoTag = logoTarget ? "a" : lock ? "button" : "div";
     document.addEventListener("keydown", onKey);
     window.addEventListener("scroll", onScroll);
 
-    // El fondo (video) aparece solo, a 1 s de cargar la portada; si tocan el logo antes, aparece en ese momento
-    const REVEAL_MS = 1000;
-    let revealTimer = 0;
-    function reveal() {
-      window.clearTimeout(revealTimer);
-      if (html.classList.contains("hero-open")) return;
-      html.classList.add("hero-open"); // aparece el video de fondo
-      // El video aparece desde su inicio, junto con la música
-      hero.querySelectorAll<HTMLVideoElement>(".hero-bg video").forEach((v) => {
+    function abrir() {
+      if (!html.classList.contains("hero-locked")) return;
+      html.classList.remove("hero-locked");
+      html.classList.add("hero-open"); // aparece el video de fondo, desde su inicio y junto con la música
+      hero!.querySelectorAll<HTMLVideoElement>(".hero-bg video").forEach((v) => {
         try {
           v.currentTime = 0;
         } catch (_) {}
         void v.play?.().catch(() => {});
       });
-    }
-    revealTimer = window.setTimeout(reveal, REVEAL_MS);
-
-    // La portada se abre sola cuando está lista: video de fondo cargado y música ya sonando (o sin música que esperar).
-    // Nunca antes de MIN_MS (para que se aprecie la entrada) ni después de MAX_MS (para que nadie quede atrapado). El logo permite entrar antes.
-    const AUTO_UNLOCK = false; // false: solo el logo (o un enlace interno) abre la portada. true: se abre sola cuando está lista
-    const MIN_MS = 1500;
-    const MAX_MS = 7000;
-    const t0 = performance.now();
-    let unlockTimer = 0;
-    function backgroundReady() {
-      const vids = Array.from(hero.querySelectorAll<HTMLVideoElement>(".hero-bg video"));
-      if (vids.length) return vids.every((v) => v.readyState >= 3 || !!v.error);
-      const img = hero.querySelector<HTMLImageElement>(".hero-bg .hero-img-tag");
-      return !img || img.complete;
-    }
-    function musicSettled() {
-      const m = document.querySelector<HTMLElement>("[data-music]");
-      if (!m || m.dataset.autoplay === "0") return true;
-      try {
-        if (JSON.parse(sessionStorage.getItem("letal-musica") || "{}").paused) return true; // la pausó: no arranca sola
-      } catch (_) {}
-      return m.classList.contains("is-playing") || m.classList.contains("needs-tap");
-    }
-    function checkReady() {
-      const el = performance.now() - t0;
-      if (el >= MAX_MS || (el >= MIN_MS && backgroundReady() && musicSettled())) unlock();
-      else unlockTimer = window.setTimeout(checkReady, 150);
-    }
-    function unlock() {
-      if (!html.classList.contains("hero-locked")) return;
-      window.clearTimeout(unlockTimer);
-      html.classList.remove("hero-locked");
-      reveal();
-      if (logoBtn) logoBtn.disabled = true; // ya abierto: el botón queda como imagen, sin acción
       document.removeEventListener("touchmove", onTouch);
       document.removeEventListener("wheel", onWheel);
       document.removeEventListener("keydown", onKey);
       window.removeEventListener("scroll", onScroll);
+      telon!.classList.add("cae");
+      window.setTimeout(() => telon!.remove(), 1400);
     }
 
-    if (AUTO_UNLOCK) unlockTimer = window.setTimeout(checkReady, 150); // apertura automática: no toca la música (ya sigue su curso)
-
-    // El logo solo abre la portada: no baja a ninguna sección
-    logoBtn?.addEventListener("click", () => {
-      unlock();
-      document.dispatchEvent(new Event("letal:entrar")); // para que arranque la música con este clic
+    // Este clic es la interacción que el navegador exige para que suene la música
+    telon.addEventListener("click", () => {
+      abrir();
+      document.dispatchEvent(new Event("letal:entrar"));
     });
-    // Cualquier otro enlace interno (botones de la portada, barra lateral) también abre
-    document.addEventListener(
-      "click",
-      (e) => {
-        const a = (e.target as Element | null)?.closest?.('a[href^="#"]');
-        if (a && html.classList.contains("hero-locked")) {
-          unlock();
-          document.dispatchEvent(new Event("letal:entrar"));
-        }
-      },
-      true,
-    );
   }
 
   initHeroLock();

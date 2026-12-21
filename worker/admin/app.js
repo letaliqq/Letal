@@ -414,7 +414,7 @@
       const fondo = src ? (get(`${b}.background.type`) === "image" ? "imagen" : "video") + (sizeTxt(src) ? ` (${sizeTxt(src)})` : "") : "sin fondo";
       return `${get(`${b}.visible`) !== false ? "Visible en la web" : "Oculta"} · Fondo: ${fondo}`;
     }
-    if (key === "hero.texto") return get("hero.bloquear") !== false ? "Con bloqueo hasta tocar el logo" : "Sin bloqueo";
+    if (key === "hero.texto") return get("hero.bloquear") !== false ? "Con telón de entrada" : "Sin telón";
     if (key === "hero.fondo") return get("hero.videoSrc") ? "Video" + (sizeTxt(get("hero.videoSrc")) ? ` (${sizeTxt(get("hero.videoSrc"))}${isHeavy(get("hero.videoSrc"), "video") ? ", pesado" : ""})` : "") : get("hero.backgroundImage") ? "Imagen" : "Sin fondo";
     if (key === "musica") {
       const b = "sections.musica";
@@ -533,8 +533,8 @@
     ${intro("Es lo primero que ve quien entra a la web: la frase sobre el logo, el video de fondo y la música.")}
     ${help("1. Cambia lo que necesites. 2. Toca “Guardar cambios” (barra de abajo). 3. Toca “Publicar cambios” (arriba a la derecha): la web se actualiza en unos minutos. Hasta que publiques, la web sigue como estaba. Si borras algo sin querer, usa “Deshacer” en el aviso que aparece.", "Cómo se actualiza la web")}
     ${block("hero.texto", "Texto", `${field("Frase sobre el logo", "hero.title", { hint: "Va pequeña y en mayúsculas, justo encima del logo." })}
-      ${checkbox("Bloquear la portada hasta que toquen el logo", "hero.bloquear")}
-      ${help("Al entrar, la página no se puede desplazar hasta que la persona toque el logo de LETAL; un texto bajo el logo se lo indica. Ese toque también hace que empiece a sonar la música (los navegadores solo lo permiten después de una interacción). Al tocar el logo, además, la página baja a Noticias. Si lo desmarcas, la web se desplaza libremente.", "Sobre el bloqueo")}
+      ${checkbox("Telón de entrada con el logo", "hero.bloquear")}
+      ${help("Al entrar, un telón con el logo cubre la web. Cuando la persona lo toca, el telón cae, aparece el video y empieza a sonar la música (los navegadores solo permiten el sonido después de un toque). Sin el telón, la web se ve de inmediato y la música espera al primer clic.", "Cómo funciona el telón")}
       <p class="muted">Los íconos de redes y el correo se editan en la pestaña “Redes y correo”.</p>`, true)}
     ${block("hero.fondo", "Fondo de la portada", `${help(`El video se ve detrás del logo, se repite sin parar y no tiene sonido. Formato MP4 o WebM, hasta ${MAX_VIDEO_MB} MB. Funciona mejor corto (10 a 20 segundos) y comprimido: los más livianos cargan más rápido en el celular. La imagen de respaldo se ve mientras el video carga o si no hay video. Si cambias el video, el anterior deja de usarse pero sigue guardado en el almacenamiento.`, "Cómo preparar el fondo")}
       ${videoField("Video de fondo", "hero.videoSrc", `Se repite sin parar y sin sonido.`)}

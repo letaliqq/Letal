@@ -184,9 +184,6 @@ const sections: Seccion[] = (siteData.sections as any[])
     },
   }))
   .sort((a, b) => a.data.order - b.data.order);
-
-// El logo de la portada baja a Noticias (si la sección existe y tiene noticias vigentes)
-const noticiasSec = sections.find((s) => s.data.section_type === "noticias");
 ---
 
 <RootLayout
@@ -207,7 +204,6 @@ const noticiasSec = sections.find((s) => s.data.section_type === "noticias");
       title={heroData.title}
       backgroundImage={heroData.backgroundImage}
       scrollTarget={sections[0] ? `#${sections[0].id}` : "#"}
-      logoTarget={noticiasSec ? `#${noticiasSec.id}` : ""}
       lock={heroData.bloquear !== false}
       socials={socials}
     />
