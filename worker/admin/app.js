@@ -53,7 +53,12 @@
 
   /* ------------------------------ Utilidades ------------------------------ */
   // Las imágenes antiguas usan rutas como /images/x.jpg, que viven en la web principal.
-  const previewSrc = (u) => (typeof u === "string" && u.startsWith("/") && !u.startsWith("//") && state.me && state.me.siteUrl ? state.me.siteUrl.replace(/\/$/, "") + u : u);
+  // Algunas antiguas (.png/.jpg de varios MB) se reemplazaron por su versión liviana .webp, con el mismo nombre (igual que en src/lib/utils.ts).
+  const LIVIANAS = /^(\/images\/(?:discografia\/(?:2019_ep_trash_heavy_metal|FBHP)|galeria\/tocopilla\/tocopilla[12]|backgrounds\/bg_[12]))\.(?:png|jpe?g)$/;
+  const previewSrc = (u) =>
+    typeof u === "string" && u.startsWith("/") && !u.startsWith("//") && state.me && state.me.siteUrl
+      ? state.me.siteUrl.replace(/\/$/, "") + u.replace(LIVIANAS, "$1.webp")
+      : u;
   const $app = document.getElementById("app");
   const $toasts = document.getElementById("toasts");
 
