@@ -9,6 +9,13 @@
     { "pattern": "admin.letaliqq.com", "custom_domain": true }
   ],
 
+  // Sin direcciones alternativas (*.workers.dev): el panel solo existe en admin.letaliqq.com, detrás de Cloudflare Access.
+  "workers_dev": false,
+  "preview_urls": false,
+
+  // Cada lunes a las 08:00 UTC reactiva el proceso de publicación en GitHub (ver "scheduled" en src/index.ts).
+  "triggers": { "crons": ["0 8 * * 1"] },
+
   // Panel de administración (carpeta ./admin). Las rutas /api/* pasan primero por el Worker.
   "assets": {
     "directory": "./admin",

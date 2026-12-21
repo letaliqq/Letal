@@ -127,7 +127,7 @@ input[type="range"] { width: 100%; accent-color: var(--accent); min-height: 32px
 .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 
 /* Imágenes y listas */
-.img-field { display: grid; gap: 8px; }
+.img-field { display: grid; gap: 8px; align-content: start; min-width: 0; }
 .img-field .label { font-weight: 600; }
 .preview {
   width: 100%; max-width: 280px; aspect-ratio: 16 / 10; object-fit: cover; display: block;
@@ -138,7 +138,7 @@ input[type="range"] { width: 100%; accent-color: var(--accent); min-height: 32px
 .item { border: 1px solid var(--line); border-radius: var(--radius); padding: 14px; display: grid; gap: 12px; background: var(--bg); }
 .item-head { display: flex; justify-content: space-between; gap: 8px; align-items: center; flex-wrap: wrap; }
 .item-actions { display: flex; gap: 6px; flex-wrap: wrap; }
-.photo-layout { display: grid; gap: 12px; }
+.photo-layout { display: grid; gap: 12px; align-items: start; }
 @media (min-width: 640px) { .photo-layout { grid-template-columns: 200px 1fr; } }
 
 /* Barra inferior */
@@ -194,3 +194,74 @@ progress { width: 100%; height: 10px; accent-color: var(--accent); }
 .note { padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--bg); font-size: .92rem; }
 .note.warn { border-color: var(--warn); color: var(--warn); }
 .item-head .chip { margin-top: 4px; display: inline-block; }
+
+/* Mejoras de uso */
+.btn.small { min-height: 44px; min-width: 44px; }
+.btn.primary.attention { animation: attention 2s ease-in-out infinite; }
+@keyframes attention { 0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 55%, transparent); } 50% { box-shadow: 0 0 0 6px transparent; } }
+.savebar .msg.pending { color: var(--ok); font-weight: 600; }
+.viewsite { text-decoration: none; display: inline-flex; align-items: center; }
+@media (max-width: 640px) { .viewsite { display: none; } }
+details.help { border: 1px solid var(--line); border-radius: 10px; background: var(--bg); }
+details.help summary { cursor: pointer; padding: 10px 12px; min-height: 44px; display: flex; align-items: center; font-weight: 600; font-size: .92rem; color: var(--muted); list-style: none; }
+details.help summary::-webkit-details-marker { display: none; }
+details.help summary::before { content: "ⓘ"; margin-right: 8px; }
+details.help[open] summary { color: var(--text); }
+details.help p { padding: 0 12px 12px; }
+.toast { display: flex; gap: 14px; align-items: center; justify-content: space-between; }
+.toast-action { flex: none; min-height: 36px; padding: 4px 12px; border-radius: 8px; border: 1px solid #fff; background: transparent; color: #fff; font: inherit; font-weight: 700; cursor: pointer; }
+.toast-action:hover { background: rgba(255,255,255,.18); }
+@media (prefers-reduced-motion: reduce) { .btn.primary.attention { animation: none; } }
+.yt-thumb { display: grid; gap: 6px; justify-items: start; }
+.yt-thumb img { width: 100%; max-width: 220px; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); }
+.yt-thumb a { color: var(--accent); font-weight: 600; font-size: .92rem; }
+
+/* ===== Bloques y elementos plegables ===== */
+.stack { display: grid; gap: 12px; }
+.fold-chev { width: 9px; height: 9px; flex: none; margin: 0 6px 3px 4px; border-right: 2px solid var(--muted); border-bottom: 2px solid var(--muted); transform: rotate(45deg); transition: transform .2s ease; }
+details[open] > summary .fold-chev { transform: rotate(-135deg); margin-bottom: -3px; }
+.fold-meta { color: var(--muted); font-size: .86rem; font-weight: 400; }
+.fold-meta .chip { margin: 0; }
+
+/* Tarjeta plegable (ajustes de sección, bloques de la portada) */
+main > * { min-width: 0; } /* sin esto, un resumen largo ensanchaba toda la página en el celular */
+details.card.block { display: block; padding: 0; min-width: 0; } /* en bloque (no en rejilla): así el resumen largo se recorta en vez de ensanchar la página */
+details.block > summary { display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 10px 16px; cursor: pointer; list-style: none; }
+details.block > summary::-webkit-details-marker { display: none; }
+details.block > summary h3 { margin: 0; flex: none; }
+details.block > summary .fold-meta { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+details.block > summary:focus-visible, details.fold > summary:focus-visible, details.more > summary:focus-visible { outline: 2px solid var(--accent, #b3121d); outline-offset: -2px; border-radius: 10px; }
+.block-body { display: grid; gap: 14px; padding: 4px 16px 16px; border-top: 1px solid var(--line); padding-top: 14px; }
+.subblock { display: grid; gap: 10px; padding-top: 6px; border-top: 1px dashed var(--line); }
+.subblock h4 { margin: 8px 0 0; font-size: 1rem; }
+
+/* Elemento de lista: fila compacta que se abre */
+details.item.fold { display: block; padding: 0; min-width: 0; scroll-margin-top: 140px; }
+details.fold > summary { display: flex; align-items: center; gap: 12px; min-height: 64px; padding: 8px 12px; cursor: pointer; list-style: none; }
+details.fold > summary::-webkit-details-marker { display: none; }
+.fold-thumb { width: 52px; height: 52px; flex: none; border-radius: 8px; object-fit: cover; border: 1px solid var(--line); background: var(--surface); }
+.fold-title { display: grid; gap: 2px; min-width: 0; flex: 1; }
+.fold-title strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+details.fold > summary .item-actions { flex: none; flex-wrap: nowrap; }
+.fold-body { display: grid; gap: 12px; padding: 14px; border-top: 1px solid var(--line); }
+.fold-foot { display: flex; justify-content: flex-end; padding-top: 4px; }
+@media (max-width: 520px) {
+  /* En el celular, la flecha va siempre al borde derecho y los botones de orden pasan a una segunda línea */
+  details.fold > summary { flex-wrap: wrap; row-gap: 2px; }
+  details.fold > summary .fold-chev { order: 4; }
+  details.fold > summary .item-actions { order: 5; flex-basis: 100%; justify-content: flex-end; }
+  .fold-thumb { width: 44px; height: 44px; }
+}
+
+/* Campos poco usados */
+details.more { border: 1px dashed var(--line); border-radius: 10px; }
+details.more > summary { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 8px 12px; cursor: pointer; list-style: none; font-weight: 600; font-size: .92rem; color: var(--muted); }
+details.more > summary::-webkit-details-marker { display: none; }
+details.more > summary::before { content: "+"; display: inline-grid; place-items: center; width: 1.1em; font-weight: 700; }
+details.more[open] > summary { color: var(--text); }
+details.more[open] > summary::before { content: "−"; }
+.fold-count { flex: none; white-space: nowrap; margin-left: auto; font-weight: 400; font-size: .8rem; padding: 1px 8px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface); color: var(--muted); }
+.more-body { display: grid; gap: 12px; padding: 4px 12px 12px; }
+
+/* Frase de introducción bajo el título de cada pestaña */
+.intro { margin: -6px 0 0; color: var(--muted); font-size: .96rem; line-height: 1.45; }

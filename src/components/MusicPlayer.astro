@@ -1,0 +1,816 @@
+---
+// Reproductor pequeño arriba a la izquierda. Las canciones se eligen en el panel (pestaña "Música").
+// - Intenta sonar apenas se entra; si el navegador lo bloquea (lo hace hasta que la persona toca la página),
+//   empieza con el primer toque, clic o tecla.
+// - Un archivo largo (por ejemplo un disco completo) puede traer sus canciones con tiempos ("0:00 Intro", una por
+//   línea, como los capítulos de YouTube): cada una cuenta como una canción del reproductor.
+// - Si la persona lo pausa, no vuelve a sonar solo durante esa visita.
+// - Se pausa mientras se ve un disco/video del reproductor de discografía, y sigue después.
+interface Pista {
+  titulo: string;
+  src?: string; // archivo MP3/M4A
+  yt?: string; // id de un video de YouTube (en vez de archivo)
+  inicio?: number; // segundo desde el que suena (0 = desde el principio)
+  fin?: number; // segundo en que termina (0 = hasta el final)
+  canciones?: string; // texto con tiempos: "0:00 Título" por línea
+}
+interface Entrada {
+  titulo: string;
+  src?: string;
+  yt?: string;
+  start: number; // segundo en que empieza dentro del archivo
+  end: number | null; // segundo en que termina (null = hasta el final del archivo)
+}
+interface Props {
+  pistas: Pista[];
+  autoplay?: boolean;
+  volumen?: number; // 0 a 100
+}
+const { pistas, autoplay = true, volumen = 50 } = Astro.props;
+const vol = Math.min(100, Math.max(0, Number(volumen) || 50));
+
+// Una línea por canción, con el tiempo al inicio (acepta 3:45, 1:03:45 y enlaces pegados de YouTube)
+const parseTiempos = (texto = ""): { t: number; titulo: string }[] =>
+  String(texto)
+    .split(/\r?\n/)
+    .map((l) => l.replace(/^\s*\[([^\]]+)\]\([^)]*\)/, "$1"))
+    .map((l) => l.match(/^\s*(?:(\d{1,2}):)?(\d{1,2}):(\d{2})\s*[-–—.)]?\s*(.+?)\s*$/))
+    .filter((m): m is RegExpMatchArray => !!m)
+    .map((m) => ({ t: Number(m[1] || 0) * 3600 + Number(m[2]) * 60 + Number(m[3]), titulo: m[4] }))
+    .sort((a, b) => a.t - b.t)
+    .filter((c, i, arr) => i === 0 || c.t !== arr[i - 1].t);
+
+// Lista final de canciones: cada archivo sin tiempos es una; con tiempos, una por línea
+const entradas: Entrada[] = pistas.flatMap((p) => {
+  const caps = parseTiempos(p.canciones);
+  const fin = p.fin && p.fin > 0 ? p.fin : null;
+  if (!caps.length) {
+    const ini = p.inicio && p.inicio > 0 ? p.inicio : 0;
+    return [{ titulo: p.titulo, src: p.src, yt: p.yt, start: ini, end: fin && fin > ini ? fin : null }];
+  }
+  return caps.map((c, i) => ({
+    titulo: c.titulo,
+    src: p.src,
+    yt: p.yt,
+    start: c.t,
+    end: caps[i + 1] ? caps[i + 1].t : fin && fin > c.t ? fin : null,
+  }));
+});
+---
+
+{
+  entradas.length > 0 && (
+    <div
+      class="mp"
+      data-music
+      data-autoplay={autoplay ? "1" : "0"}
+      data-volume={vol}
+      data-tracks={JSON.stringify(entradas)}
+      role="group"
+      aria-label="Música de LETAL"
+    >
+      <audio preload="none" playsinline></audio>
+      <div class="mp-yt" aria-hidden="true"><div data-mp-yt></div></div>
+      <button type="button" class="mp-btn mp-play" data-mp-play aria-label="Reproducir música" aria-pressed="false">
+        <svg class="ic-play" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M8 5l11 7-11 7z" />
+        </svg>
+        <svg class="ic-pause" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M8 5v14M16 5v14" />
+        </svg>
+      </button>
+      <span class="mp-title" aria-live="off">
+        <span class="mp-title-in" data-mp-title>{entradas[0].titulo}</span>
+      </span>
+      {entradas.length > 1 && (
+        <>
+          <button type="button" class="mp-btn mp-small" data-mp-prev aria-label="Canción anterior">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M6 5v14M19 5l-9 7 9 7z" />
+            </svg>
+          </button>
+          <button type="button" class="mp-btn mp-small" data-mp-next aria-label="Canción siguiente">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M18 5v14M5 5l9 7-9 7z" />
+            </svg>
+          </button>
+        </>
+      )}
+      <button type="button" class="mp-btn mp-small" data-mp-mute aria-label="Silenciar" aria-pressed="false">
+        <svg class="ic-vol" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M4 9v6h4l5 4V5L8 9z" />
+          <path d="M16.5 8.5a5 5 0 010 7" />
+        </svg>
+        <svg class="ic-mute" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M4 9v6h4l5 4V5L8 9z" />
+          <path d="M17 9l5 6M22 9l-5 6" />
+        </svg>
+      </button>
+      <span class="mp-vol">
+        <input type="range" min="0" max="100" step="1" value={vol} data-mp-vol aria-label="Volumen" style={`--v:${vol}%`} />
+      </span>
+    </div>
+  )
+}
+
+<style is:global>
+  .mp {
+    position: fixed;
+    z-index: 45;
+    top: 0.8rem;
+    left: 0.8rem;
+    display: flex;
+    align-items: center;
+    gap: 0.1rem;
+    max-width: calc(100vw - 4.5rem);
+    padding: 0.1rem 0.55rem 0.1rem 0.1rem;
+    background: rgba(0, 0, 0, 0.5);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    border-radius: 999px;
+    color: #fff;
+    font-family: "Space Mono", ui-monospace, monospace;
+    animation: mp-in 0.8s ease 0.6s both;
+  }
+  @keyframes mp-in {
+    from {
+      opacity: 0;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+  .mp-btn {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 2rem;
+    height: 2rem;
+    padding: 0;
+    border: 0;
+    border-radius: 999px;
+    background: transparent;
+    color: inherit;
+    transition: background 0.25s ease;
+  }
+  .mp-btn:hover,
+  .mp-btn:focus-visible {
+    background: rgba(255, 255, 255, 0.14);
+  }
+  .mp-play {
+    border: 0;
+  }
+  .mp-small {
+    width: 1.7rem;
+    height: 1.7rem;
+    opacity: 0.6;
+  }
+  .mp-small:hover,
+  .mp-small:focus-visible,
+  .mp-small[aria-pressed="true"] {
+    opacity: 1;
+  }
+  .mp svg {
+    width: 1rem;
+    height: 1rem;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  .mp-small svg {
+    width: 0.9rem;
+    height: 0.9rem;
+  }
+  .mp .ic-pause,
+  .mp .ic-mute {
+    display: none;
+  }
+  .mp .ic-play {
+    fill: currentColor;
+  }
+  .mp-play[aria-pressed="true"] .ic-play {
+    display: none;
+  }
+  .mp-play[aria-pressed="true"] .ic-pause {
+    display: block;
+  }
+  .mp-btn[data-mp-mute][aria-pressed="true"] .ic-vol {
+    display: none;
+  }
+  .mp-btn[data-mp-mute][aria-pressed="true"] .ic-mute {
+    display: block;
+  }
+  /* Control de volumen: se despliega al pasar el mouse o enfocarlo; en pantallas táctiles queda visible */
+  .mp-vol {
+    display: flex;
+    align-items: center;
+    width: 0;
+    overflow: hidden;
+    opacity: 0;
+    transition: width 0.25s ease, opacity 0.25s ease, margin 0.25s ease;
+  }
+  .mp:hover .mp-vol,
+  .mp:focus-within .mp-vol {
+    width: 4.6rem;
+    margin-left: 0.15rem;
+    opacity: 1;
+  }
+  @media (hover: none) {
+    .mp-vol {
+      width: 4.4rem;
+      margin-left: 0.15rem;
+      opacity: 1;
+    }
+  }
+  .mp.no-vol .mp-vol {
+    display: none; /* iPhone/iPad no permiten cambiar el volumen desde la página */
+  }
+  .mp-vol input {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 4.2rem;
+    height: 2rem;
+    margin: 0;
+    padding: 0;
+    background: transparent;
+    cursor: pointer;
+  }
+  .mp-vol input::-webkit-slider-runnable-track {
+    height: 3px;
+    border-radius: 3px;
+    background: linear-gradient(to right, #fff var(--v, 50%), rgba(255, 255, 255, 0.25) var(--v, 50%));
+  }
+  .mp-vol input::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    width: 11px;
+    height: 11px;
+    margin-top: -4px;
+    border: 0;
+    border-radius: 50%;
+    background: #fff;
+  }
+  .mp-vol input::-moz-range-track {
+    height: 3px;
+    border-radius: 3px;
+    background: rgba(255, 255, 255, 0.25);
+  }
+  .mp-vol input::-moz-range-progress {
+    height: 3px;
+    border-radius: 3px;
+    background: #fff;
+  }
+  .mp-vol input::-moz-range-thumb {
+    width: 11px;
+    height: 11px;
+    border: 0;
+    border-radius: 50%;
+    background: #fff;
+  }
+  .mp-vol input:focus-visible {
+    outline: 1px solid rgba(255, 255, 255, 0.6);
+    outline-offset: 2px;
+    border-radius: 4px;
+  }
+  /* Invitación a tocar cuando el navegador no dejó sonar solo */
+  .mp.needs-tap .mp-play {
+    animation: mp-pulse 1.8s ease-out infinite;
+  }
+  @keyframes mp-pulse {
+    0% {
+      box-shadow: 0 0 0 0 rgba(255, 255, 255, 0.5);
+    }
+    100% {
+      box-shadow: 0 0 0 0.7rem rgba(255, 255, 255, 0);
+    }
+  }
+  .mp-title {
+    display: block;
+    overflow: hidden;
+    width: 8rem;
+    margin: 0 0.35rem 0 0.1rem;
+    font-size: 0.62rem;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    white-space: nowrap;
+    color: rgba(255, 255, 255, 0.7);
+    mask-image: linear-gradient(90deg, #000 85%, transparent);
+    -webkit-mask-image: linear-gradient(90deg, #000 85%, transparent);
+  }
+  .mp-title-in {
+    display: inline-block;
+    padding-right: 1.5rem;
+  }
+  .mp.is-playing .mp-title-in.is-long {
+    animation: mp-marquee var(--mp-ms, 10s) linear infinite;
+  }
+  @keyframes mp-marquee {
+    0%,
+    12% {
+      transform: translateX(0);
+    }
+    100% {
+      transform: translateX(calc(-1 * var(--mp-shift, 0px)));
+    }
+  }
+  /* Reproductor de YouTube: suena sin mostrarse (fuera de la pantalla, no oculto con display:none para que el navegador lo reproduzca) */
+  .mp-yt {
+    position: fixed;
+    left: -10000px;
+    top: 0;
+    width: 240px;
+    height: 135px;
+    opacity: 0;
+    pointer-events: none;
+  }
+  .mp-yt iframe,
+  .mp-yt > div {
+    width: 100%;
+    height: 100%;
+    border: 0;
+  }
+  @media (max-width: 639px) {
+    .mp {
+      top: 0.6rem;
+      left: 0.6rem;
+    }
+    .mp-title {
+      width: 5rem;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .mp {
+      animation: none;
+    }
+    .mp.needs-tap .mp-play,
+    .mp.is-playing .mp-title-in.is-long {
+      animation: none;
+    }
+  }
+</style>
+
+<script>
+  type Pista = { titulo: string; src?: string; yt?: string; start: number; end: number | null };
+
+  function initMusic() {
+    const root = document.querySelector<HTMLElement>("[data-music]");
+    if (!root || root.dataset.ready) return;
+    root.dataset.ready = "1";
+
+    let pistas: Pista[] = [];
+    try {
+      pistas = JSON.parse(root.dataset.tracks || "[]");
+    } catch (_) {}
+    if (!pistas.length) return;
+
+    const audio = root.querySelector("audio")!;
+    const btnPlay = root.querySelector<HTMLButtonElement>("[data-mp-play]")!;
+    const btnPrev = root.querySelector<HTMLButtonElement>("[data-mp-prev]");
+    const btnNext = root.querySelector<HTMLButtonElement>("[data-mp-next]");
+    const btnMute = root.querySelector<HTMLButtonElement>("[data-mp-mute]")!;
+    const volEl = root.querySelector<HTMLInputElement>("[data-mp-vol]");
+    const ytHost = root.querySelector<HTMLElement>("[data-mp-yt]")!;
+    const titleEl = root.querySelector<HTMLElement>("[data-mp-title]")!;
+
+    const KEY = "letal-musica";
+    const store = {
+      get: (): { paused?: boolean; muted?: boolean } => {
+        try {
+          return JSON.parse(sessionStorage.getItem(KEY) || "{}");
+        } catch (_) {
+          return {};
+        }
+      },
+      set: (patch: object) => {
+        try {
+          sessionStorage.setItem(KEY, JSON.stringify({ ...store.get(), ...patch }));
+        } catch (_) {}
+      },
+    };
+
+    const saved = store.get();
+    const clampVol = (n: number) => Math.min(100, Math.max(0, Math.round(n)));
+    // El volumen que la persona deja puesto se recuerda entre visitas; si nunca lo tocó, vale el que eligió la banda en el panel
+    let volume = clampVol(Number(root.dataset.volume) || 50);
+    try {
+      const guardado = localStorage.getItem("letal-volumen");
+      if (guardado !== null && guardado !== "" && Number.isFinite(Number(guardado))) volume = clampVol(Number(guardado));
+    } catch (_) {}
+    let lastVolume = volume > 0 ? volume : 50;
+    let userPaused = !!saved.paused; // la persona la pausó: no arrancar sola
+    let muted = !!saved.muted;
+    let index = 0;
+    let resumeAfterDialog = false;
+    let gestureBound = false;
+
+    audio.volume = volume / 100;
+    audio.muted = muted;
+    audio.loop = pistas.length === 1 && !pistas[0].yt && pistas[0].start === 0 && pistas[0].end === null;
+
+    const isYT = () => !!pistas[index].yt;
+
+    /* ================= YouTube ================= */
+    let yt: any = null;
+    let ytLoading: Promise<any> | null = null;
+    let ytState = -1;
+    let ytKey = ""; // qué video/tramo está cargado ahora en el reproductor de YouTube
+    const ytWaiters = new Set<() => void>();
+
+    function loadYTApi(): Promise<any> {
+      const w = window as any;
+      if (w.YT?.Player) return Promise.resolve(w.YT);
+      return new Promise((resolve) => {
+        const prev = w.onYouTubeIframeAPIReady; // lo comparte con el reproductor de discografía
+        w.onYouTubeIframeAPIReady = () => {
+          prev?.();
+          resolve(w.YT);
+        };
+        if (!document.querySelector('script[src*="youtube.com/iframe_api"]')) {
+          const s = document.createElement("script");
+          s.src = "https://www.youtube.com/iframe_api";
+          document.head.appendChild(s);
+        }
+      });
+    }
+    function ensureYT(): Promise<any> {
+      if (!ytLoading) {
+        ytLoading = loadYTApi().then(
+          (YT) =>
+            new Promise((resolve) => {
+              yt = new YT.Player(ytHost, {
+                width: "100%",
+                height: "100%",
+                host: "https://www.youtube-nocookie.com",
+                playerVars: { playsinline: 1, controls: 0, disablekb: 1, rel: 0, modestbranding: 1, iv_load_policy: 3, fs: 0, origin: location.origin },
+                events: {
+                  onReady: () => {
+                    applyYTVolume();
+                    resolve(yt);
+                  },
+                  onStateChange: (e: any) => onYTState(e.data),
+                  onError: () => {
+                    ytKey = "";
+                    if (pistas.length > 1) go(index + 1);
+                  },
+                },
+              });
+            }),
+        );
+      }
+      return ytLoading;
+    }
+    function applyYTVolume() {
+      try {
+        yt.setVolume(volume);
+        if (muted) yt.mute();
+        else yt.unMute();
+      } catch (_) {}
+    }
+    const keyOf = (p: Pista) => `${p.yt}|${p.start}|${p.end ?? ""}`;
+    const ytOpts = (p: Pista) => ({ videoId: p.yt, startSeconds: p.start || 0, ...(p.end ? { endSeconds: p.end } : {}) });
+    function onYTState(s: number) {
+      ytState = s;
+      if (s === 1) {
+        root.classList.remove("needs-tap");
+        unbindGesture();
+        ytWaiters.forEach((f) => f());
+      }
+      if (s === 0) {
+        // Terminó el video o llegó al "hasta"
+        ytKey = "";
+        go(index + 1);
+        return;
+      }
+      paintPlay();
+    }
+    function waitYTPlaying(ms: number): Promise<boolean> {
+      if (ytState === 1) return Promise.resolve(true); // ya está sonando (otro intento lo arrancó)
+      return new Promise((resolve) => {
+        const done = () => {
+          clearTimeout(timer);
+          ytWaiters.delete(done);
+          resolve(true);
+        };
+        const timer = setTimeout(() => {
+          ytWaiters.delete(done);
+          resolve(false);
+        }, ms);
+        ytWaiters.add(done);
+      });
+    }
+
+    /* ================= Estado común ================= */
+    const playing = () => (isYT() ? ytState === 1 || ytState === 3 : !audio.paused);
+    // "Sonando de verdad": el estado 3 de YouTube (cargando) puede quedarse así si el navegador bloqueó el inicio
+    const reallyPlaying = () => (isYT() ? ytState === 1 : !audio.paused);
+
+    function paintMute() {
+      const off = muted || volume === 0;
+      btnMute.setAttribute("aria-pressed", String(off));
+      btnMute.setAttribute("aria-label", off ? "Activar sonido" : "Silenciar");
+    }
+    function paintVol() {
+      if (volEl) {
+        volEl.value = String(volume);
+        volEl.style.setProperty("--v", `${volume}%`);
+        volEl.setAttribute("aria-valuetext", `${volume}%`);
+      }
+      paintMute();
+    }
+    // iPhone y iPad ignoran el volumen del elemento de audio: ahí el control no sirve y se oculta
+    try {
+      const prueba = new Audio();
+      prueba.volume = 0.5;
+      if (prueba.volume !== 0.5) root.classList.add("no-vol");
+    } catch (_) {}
+    function paintPlay() {
+      const on = playing();
+      root.classList.toggle("is-playing", on);
+      btnPlay.setAttribute("aria-pressed", String(on));
+      btnPlay.setAttribute("aria-label", on ? "Pausar música" : "Reproducir música");
+    }
+    function paintTitle() {
+      titleEl.textContent = pistas[index].titulo;
+      titleEl.classList.remove("is-long");
+      requestAnimationFrame(() => {
+        const box = titleEl.parentElement!;
+        const extra = titleEl.scrollWidth - box.clientWidth;
+        if (extra > 4) {
+          titleEl.style.setProperty("--mp-shift", `${titleEl.scrollWidth}px`);
+          titleEl.style.setProperty("--mp-ms", `${Math.max(8, titleEl.scrollWidth / 28)}s`);
+          titleEl.classList.add("is-long");
+        }
+      });
+      if ("mediaSession" in navigator) {
+        try {
+          navigator.mediaSession.metadata = new MediaMetadata({ title: pistas[index].titulo, artist: "LETAL" });
+        } catch (_) {}
+      }
+    }
+
+    // Un archivo con tiempos se reparte en varias canciones: al cambiar de una a otra dentro del mismo archivo,
+    // no se vuelve a cargar, solo se salta al segundo donde empieza.
+    let pendingSeek: number | null = null;
+    let switchedAt = 0;
+    function load(i: number) {
+      const before = pistas[index];
+      index = (i + pistas.length) % pistas.length;
+      const p = pistas[index];
+      // Cambio de motor: se detiene el que estaba sonando
+      if (p.yt) {
+        audio.pause();
+      } else if (yt && ytState !== -1) {
+        try {
+          yt.pauseVideo();
+        } catch (_) {}
+      }
+      if (p.yt) {
+        // El video se prepara aquí y se reproduce en play(); si ya está cargado, no se repite.
+        if (ytKey !== keyOf(p)) void ensureYT().then((pl) => {
+          if (pistas[index] === p && ytKey !== keyOf(p)) {
+            ytKey = keyOf(p);
+            pl.cueVideoById(ytOpts(p));
+            applyYTVolume();
+          }
+        });
+      } else if (audio.getAttribute("src") !== p.src) {
+        audio.src = p.src!;
+        pendingSeek = p.start;
+      } else if (audio.readyState >= 1) {
+        audio.currentTime = p.start;
+      } else {
+        pendingSeek = p.start;
+      }
+      void before;
+      switchedAt = performance.now();
+      paintTitle();
+      paintPlay();
+    }
+    audio.addEventListener("loadedmetadata", () => {
+      if (pendingSeek !== null) {
+        audio.currentTime = pendingSeek;
+        pendingSeek = null;
+      }
+    });
+    audio.addEventListener("timeupdate", () => {
+      const p = pistas[index];
+      if (p.yt || p.end === null || audio.paused || audio.seeking) return;
+      if (performance.now() - switchedAt < 600) return; // acaba de cambiar de canción
+      if (audio.currentTime >= p.end - 0.1) go(index + 1);
+    });
+
+    // Cada toque de la persona inicia un intento propio (no se reutiliza uno anterior hecho sin interacción, que el navegador
+    // ya bloqueó). Reiniciar el "play" de YouTube con el video ya cargado es inofensivo.
+    let lastAttemptAt = 0;
+    async function play(fresh = false): Promise<boolean> {
+      lastAttemptAt = performance.now();
+      const p = pistas[index];
+      if (p.yt) {
+        try {
+          const pl = await ensureYT();
+          applyYTVolume();
+          const key = keyOf(p);
+          if (fresh) ytKey = ""; // carga nueva del video: es lo más seguro para empezar justo después de un clic
+          if (ytKey === key) pl.playVideo();
+          else {
+            ytKey = key;
+            pl.loadVideoById(ytOpts(p));
+          }
+          if (await waitYTPlaying(1500)) {
+            root.classList.remove("needs-tap");
+            return true;
+          }
+          // Si el primer intento no arrancó (el video quedó en "cargando" tras un bloqueo), se reinicia la carga
+          ytKey = key;
+          pl.loadVideoById(ytOpts(p));
+          const ok = await waitYTPlaying(2500);
+          if (ok) root.classList.remove("needs-tap");
+          return ok;
+        } catch (_) {
+          return false;
+        }
+      }
+      try {
+        if (!audio.src) load(index);
+        await audio.play();
+        root.classList.remove("needs-tap");
+        unbindGesture();
+        return true;
+      } catch (_) {
+        return false;
+      }
+    }
+    function pause() {
+      if (isYT()) {
+        try {
+          yt?.pauseVideo();
+        } catch (_) {}
+      } else {
+        audio.pause();
+      }
+    }
+    function go(i: number) {
+      const was = playing();
+      // Si vuelve a la misma canción (es la única), se recarga desde su inicio
+      if (pistas.length === 1) ytKey = "";
+      load(i);
+      if (was || !userPaused) void play();
+    }
+
+    /* ---- Botones ---- */
+    btnPlay.addEventListener("click", async () => {
+      if (!playing()) {
+        userPaused = false;
+        store.set({ paused: false });
+        const ok = await play();
+        if (!ok) root.classList.add("needs-tap");
+      } else {
+        userPaused = true;
+        store.set({ paused: true });
+        pause();
+      }
+    });
+    btnPrev?.addEventListener("click", () => {
+      // Como en cualquier reproductor: si ya pasaron unos segundos, vuelve al inicio de la canción actual
+      const p = pistas[index];
+      if (playing()) {
+        const now = p.yt ? Number(yt?.getCurrentTime?.() || 0) : audio.currentTime;
+        if (now - p.start > 3) {
+          if (p.yt) yt.seekTo(p.start, true);
+          else audio.currentTime = p.start;
+          return;
+        }
+      }
+      go(index - 1);
+    });
+    btnNext?.addEventListener("click", () => go(index + 1));
+    function applyVolume() {
+      audio.volume = volume / 100;
+      audio.muted = muted;
+      if (yt && ytLoading) applyYTVolume();
+    }
+    btnMute.addEventListener("click", () => {
+      if (volume === 0) {
+        // Con el volumen en cero, tocar el altavoz lo sube otra vez
+        volume = lastVolume;
+        muted = false;
+      } else muted = !muted;
+      applyVolume();
+      store.set({ muted });
+      try {
+        localStorage.setItem("letal-volumen", String(volume));
+      } catch (_) {}
+      paintVol();
+    });
+    volEl?.addEventListener("input", () => {
+      volume = clampVol(Number(volEl.value));
+      if (volume > 0) lastVolume = volume;
+      if (volume > 0 && muted) {
+        muted = false; // mover el control equivale a querer escuchar
+        store.set({ muted });
+      }
+      applyVolume();
+      paintVol();
+    });
+    volEl?.addEventListener("change", () => {
+      try {
+        localStorage.setItem("letal-volumen", String(volume));
+      } catch (_) {}
+    });
+    audio.addEventListener("play", paintPlay);
+    audio.addEventListener("pause", paintPlay);
+    audio.addEventListener("ended", () => go(index + 1));
+    audio.addEventListener("error", () => {
+      // Si una canción no carga, pasa a la siguiente (si es la única, se detiene)
+      if (!pistas[index].yt && pistas.length > 1) go(index + 1);
+    });
+
+    /* ---- Inicio automático ---- */
+    function onGesture(e: Event) {
+      if (userPaused || reallyPlaying()) return;
+      if ((e.target as Element | null)?.closest?.("[data-music]")) return; // lo manejan sus propios botones
+      void play();
+    }
+    // La portada avisa cuando la persona "entra" (toca el logo): es un clic válido para iniciar el sonido
+    document.addEventListener("letal:entrar", () => {
+      // Entrar por el logo es pedir la música: borra una pausa recordada de una visita anterior en esta pestaña
+      if (userPaused) {
+        userPaused = false;
+        store.set({ paused: false });
+      }
+      if (reallyPlaying()) return;
+      // Si el toque ya inició un intento hace un instante, se deja terminar; si no, se hace uno nuevo
+      const recent = performance.now() - lastAttemptAt < 700;
+      void play(!recent).then((ok) => {
+        if (!ok) {
+          root.classList.add("needs-tap");
+          bindGesture();
+        }
+      });
+    });
+    function bindGesture() {
+      if (gestureBound) return;
+      gestureBound = true;
+      for (const ev of ["pointerdown", "click", "keydown", "touchend"]) document.addEventListener(ev, onGesture, { capture: true, passive: true });
+    }
+    function unbindGesture() {
+      if (!gestureBound) return;
+      gestureBound = false;
+      for (const ev of ["pointerdown", "click", "keydown", "touchend"]) document.removeEventListener(ev, onGesture, { capture: true } as any);
+    }
+
+    /* ---- Pausa mientras se ve un disco/video de la discografía ---- */
+    const dialogs = () => Array.from(document.querySelectorAll<HTMLDialogElement>("dialog.disc-dialog"));
+    new MutationObserver((muts) => {
+      for (const m of muts) {
+        const t = m.target as HTMLElement;
+        if (t.tagName === "DIALOG" && t.classList.contains("disc-dialog") && t.hasAttribute("open") && playing()) {
+          resumeAfterDialog = true;
+          pause();
+        }
+      }
+    }).observe(document.body, { subtree: true, attributes: true, attributeFilter: ["open"] });
+    document.addEventListener(
+      "close",
+      () => {
+        if (resumeAfterDialog && !userPaused && dialogs().every((d) => !d.open)) {
+          resumeAfterDialog = false;
+          void play();
+        }
+      },
+      true,
+    );
+
+    /* ---- Controles del teléfono / teclado multimedia ---- */
+    if ("mediaSession" in navigator) {
+      const set = (a: MediaSessionAction, fn: () => void) => {
+        try {
+          navigator.mediaSession.setActionHandler(a, fn);
+        } catch (_) {}
+      };
+      set("play", () => btnPlay.click());
+      set("pause", () => btnPlay.click());
+      if (pistas.length > 1) {
+        set("nexttrack", () => go(index + 1));
+        set("previoustrack", () => go(index - 1));
+      }
+    }
+    document.addEventListener("astro:before-swap", () => pause(), { once: true });
+
+    /* ---- Arranque ---- */
+    load(0);
+    paintVol();
+    paintPlay();
+    if (root.dataset.autoplay === "1" && !userPaused) {
+      // Se escucha el primer clic/toque desde el comienzo (no solo después de fallar el intento automático):
+      // si la persona toca mientras el reproductor aún lo está intentando, ese toque también cuenta.
+      bindGesture();
+      void play().then((ok) => {
+        if (!ok) root.classList.add("needs-tap");
+      });
+    }
+  }
+
+  initMusic();
+  document.addEventListener("astro:page-load", initMusic);
+</script>

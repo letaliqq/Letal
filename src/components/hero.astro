@@ -15,6 +15,8 @@ interface Props {
   backgroundImage?: ImageMetadata | string;
   videoSrc?: string;
   scrollTarget?: string;
+  logoTarget?: string; // a dónde baja el logo al tocarlo (por ejemplo "#noticias"); sin valor, el logo no baja
+  lock?: boolean; // bloquea el desplazamiento hasta que se toque el logo
   socials?: Social[];
 }
 
@@ -27,13 +29,17 @@ const {
   backgroundImage,
   videoSrc,
   scrollTarget = "#galeria",
+  logoTarget = "",
+  lock = false,
   socials = [],
 } = Astro.props;
+
+const LogoTag = logoTarget ? "a" : lock ? "button" : "div";
 
 // El campo "título" del panel es la frase corta que acompaña al logo.
 ---
 
-<section id="inicio" class="hero" aria-label="Portada">
+<section id="inicio" class="hero" aria-label="Portada" data-hero-lock={lock ? "1" : "0"}>
   {/* Fondo: video (o imagen) a pantalla completa */}
   <div class="hero-bg" aria-hidden="true">
     {
@@ -58,15 +64,27 @@ const {
     {title && <p class="hero-tagline">{title}</p>}
 
     <h1 class="hero-logo">
-      <Image
-        src={LogoLetal}
-        alt="LETAL"
-        widths={[480, 760, 1100]}
-        sizes="(min-width: 1024px) 760px, 80vw"
-        loading="eager"
-        decoding="async"
-      />
+      {/* Con destino (Noticias) el logo es un enlace que baja a esa sección y, si está bloqueada, la abre. Sin destino, y bloqueada, es solo el botón que la abre */}
+      <LogoTag
+        class="hero-logo-link"
+        {...(logoTarget
+          ? { href: logoTarget, "aria-label": "LETAL: ir a Noticias", "data-hero-enter": "" }
+          : lock
+            ? { type: "button", "aria-label": "LETAL: entrar a la web", "data-hero-enter": "" }
+            : {})}
+      >
+        <Image
+          src={LogoLetal}
+          alt="LETAL"
+          widths={[480, 760, 1100]}
+          sizes="(min-width: 1024px) 760px, 80vw"
+          loading="eager"
+          decoding="async"
+        />
+      </LogoTag>
     </h1>
+    {/* Indicación para quien no sabe que debe tocar el logo; se desvanece al abrir (conserva su espacio) */}
+    {lock && <p class="hero-enter">Toca el logo para entrar</p>}
 
     {
       (primaryButtonText || secondaryButtonText) && (
@@ -117,6 +135,16 @@ const {
     }
   </div>
 
+  <noscript>
+    <style is:inline>
+      .hero[data-hero-lock="1"] .hero-bg video,
+      .hero[data-hero-lock="1"] .hero-img,
+      .hero[data-hero-lock="1"] .hero-img-tag {
+        opacity: 0.85 !important;
+      }
+    </style>
+  </noscript>
+
   {/* Flecha para seguir bajando */}
   <a href={scrollTarget} class="hero-scroll" aria-label="Bajar a la siguiente sección">
     <span class="hero-scroll-line"></span>
@@ -156,6 +184,25 @@ const {
     background-size: cover;
     background-position: center;
     opacity: 0.85;
+    transition: opacity 2.2s ease;
+  }
+  /* Con la portada bloqueada el fondo está oscuro; al abrirla (y empezar la música) el video aparece */
+  .hero[data-hero-lock="1"] .hero-bg video,
+  .hero[data-hero-lock="1"] .hero-img,
+  .hero[data-hero-lock="1"] .hero-bg :global(.hero-img-tag) {
+    opacity: 0;
+  }
+  :global(html.hero-open) .hero[data-hero-lock="1"] .hero-bg video,
+  :global(html.hero-open) .hero[data-hero-lock="1"] .hero-img,
+  :global(html.hero-open) .hero[data-hero-lock="1"] .hero-bg :global(.hero-img-tag) {
+    opacity: 0.85;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .hero-bg video,
+    .hero-img,
+    .hero-bg :global(.hero-img-tag) {
+      transition: none;
+    }
   }
   /* Oscurece los bordes y funde la parte baja con la siguiente sección */
   .hero-vignette {
@@ -219,6 +266,78 @@ const {
     --logo-opacity: 0.72;
     /* Brillo del logo: 1 = original, más bajo = más oscuro */
     --logo-brightness: 0.72;
+  }
+  /* Portada bloqueada: no se puede desplazar hasta tocar el logo.
+     La barra de desplazamiento se mantiene (invisible) para que el ancho de la página no cambie al abrir;
+     el desplazamiento se frena por código (rueda, teclas, dedo y arrastre de la barra). */
+  :global(html.hero-locked) {
+    overflow-y: scroll;
+    overscroll-behavior: none;
+    scrollbar-color: transparent transparent;
+    background: #000;
+  }
+  :global(html.hero-locked)::-webkit-scrollbar-thumb {
+    background: transparent;
+  }
+  :global(html.hero-locked)::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  :global(html.hero-locked) .hero-scroll {
+    opacity: 0;
+    pointer-events: none;
+  }
+  .hero-enter {
+    margin: 1.1rem 0 0;
+    font-family: "Space Mono", ui-monospace, monospace;
+    font-size: 0.7rem;
+    letter-spacing: 0.3em;
+    text-transform: uppercase;
+    color: rgba(255, 255, 255, 0.75);
+    text-shadow: 0 2px 12px rgba(0, 0, 0, 0.9);
+    animation: hero-enter-pulse 2.4s ease-in-out infinite;
+  }
+  /* Al abrir, el texto se desvanece pero conserva su espacio: así el logo no se mueve */
+  .hero-enter {
+    transition: opacity 0.4s ease;
+  }
+  :global(html:not(.hero-locked)) .hero-enter {
+    visibility: hidden;
+    opacity: 0;
+    animation: none;
+  }
+  @keyframes hero-enter-pulse {
+    0%,
+    100% {
+      opacity: 0.35;
+    }
+    50% {
+      opacity: 1;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .hero-enter {
+      animation: none;
+    }
+  }
+  .hero-logo-link {
+    display: block;
+    line-height: 0;
+    padding: 0;
+    margin: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    /* Sin "cursor" propio: el cursor personalizado de la banda (global.css) manda en enlaces y botones */
+    -webkit-tap-highlight-color: transparent;
+  }
+  /* Botón ya abierto: queda como imagen, con el cursor normal de la banda */
+  button.hero-logo-link:disabled {
+    cursor: var(--cursor-default);
+  }
+  .hero-logo-link:focus-visible {
+    outline: 1px solid rgba(255, 255, 255, 0.6);
+    outline-offset: 8px;
   }
   .hero-logo :global(img) {
     display: block;
@@ -332,3 +451,137 @@ const {
     }
   }
 </style>
+
+<script>
+  function initHeroLock() {
+    const hero = document.querySelector<HTMLElement>("[data-hero-lock]");
+    const html = document.documentElement;
+    if (!hero || hero.dataset.lockReady) return;
+    hero.dataset.lockReady = "1";
+
+    // El logo-enlace baja a su sección sin dejar "#noticias" en la dirección (así, al recargar, la portada vuelve a bloquearse)
+    const logoLink = hero.querySelector<HTMLAnchorElement>("a.hero-logo-link");
+    logoLink?.addEventListener("click", (e) => {
+      const id = (logoLink.getAttribute("href") || "").replace(/^#/, "");
+      const destino = id ? document.getElementById(id) : null;
+      if (!destino) return;
+      e.preventDefault();
+      const quieto = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      destino.scrollIntoView({ behavior: quieto ? "auto" : "smooth", block: "start" });
+    });
+    if (hero.dataset.heroLock !== "1") return;
+
+    // Se bloquea en cada carga (también al recargar). Única excepción: si llega con un enlace a una sección (#eventos)
+    const logo = hero.querySelector<HTMLElement>("[data-hero-enter]");
+    const logoBtn = logo instanceof HTMLButtonElement ? logo : null; // solo el botón se desactiva; el enlace sigue bajando a Noticias
+    if (location.hash) {
+      if (logoBtn) logoBtn.disabled = true; // no hay bloqueo en esta visita: el botón no hace nada
+      html.classList.add("hero-open"); // el fondo se ve de inmediato
+      return;
+    }
+    // Al recargar, el navegador intenta volver a donde estaba la página: se desactiva y se parte desde arriba
+    try {
+      history.scrollRestoration = "manual";
+    } catch (_) {}
+    if (window.scrollY !== 0) window.scrollTo({ top: 0, behavior: "instant" as ScrollBehavior });
+
+    html.classList.add("hero-locked");
+    // Se frena todo lo que desplaza la página (salvo sobre el reproductor)
+    const onTouch = (e: TouchEvent) => {
+      if (!(e.target as Element | null)?.closest?.("[data-music]")) e.preventDefault();
+    };
+    const onWheel = (e: Event) => e.preventDefault();
+    const SCROLL_KEYS = new Set([" ", "PageDown", "PageUp", "End", "Home", "ArrowDown", "ArrowUp"]);
+    const onKey = (e: KeyboardEvent) => {
+      if (!SCROLL_KEYS.has(e.key)) return;
+      if ((e.target as Element | null)?.closest?.("button,a,input,textarea,select")) return; // no se estorba a los controles
+      e.preventDefault();
+    };
+    // Si algo logra moverla (arrastrar la barra, autodesplazamiento con la rueda del mouse), vuelve arriba
+    const onScroll = () => {
+      if (window.scrollY !== 0) window.scrollTo({ top: 0, behavior: "instant" as ScrollBehavior });
+    };
+    document.addEventListener("touchmove", onTouch, { passive: false });
+    document.addEventListener("wheel", onWheel, { passive: false });
+    document.addEventListener("keydown", onKey);
+    window.addEventListener("scroll", onScroll);
+
+    // El fondo (video) aparece solo, a 1 s de cargar la portada; si tocan el logo antes, aparece en ese momento
+    const REVEAL_MS = 1000;
+    let revealTimer = 0;
+    function reveal() {
+      window.clearTimeout(revealTimer);
+      if (html.classList.contains("hero-open")) return;
+      html.classList.add("hero-open"); // aparece el video de fondo
+      // El video aparece desde su inicio, junto con la música
+      hero.querySelectorAll<HTMLVideoElement>(".hero-bg video").forEach((v) => {
+        try {
+          v.currentTime = 0;
+        } catch (_) {}
+        void v.play?.().catch(() => {});
+      });
+    }
+    revealTimer = window.setTimeout(reveal, REVEAL_MS);
+
+    // La portada se abre sola cuando está lista: video de fondo cargado y música ya sonando (o sin música que esperar).
+    // Nunca antes de MIN_MS (para que se aprecie la entrada) ni después de MAX_MS (para que nadie quede atrapado). El logo permite entrar antes.
+    const AUTO_UNLOCK = false; // false: solo el logo (o un enlace interno) abre la portada. true: se abre sola cuando está lista
+    const MIN_MS = 1500;
+    const MAX_MS = 7000;
+    const t0 = performance.now();
+    let unlockTimer = 0;
+    function backgroundReady() {
+      const vids = Array.from(hero.querySelectorAll<HTMLVideoElement>(".hero-bg video"));
+      if (vids.length) return vids.every((v) => v.readyState >= 3 || !!v.error);
+      const img = hero.querySelector<HTMLImageElement>(".hero-bg .hero-img-tag");
+      return !img || img.complete;
+    }
+    function musicSettled() {
+      const m = document.querySelector<HTMLElement>("[data-music]");
+      if (!m || m.dataset.autoplay === "0") return true;
+      try {
+        if (JSON.parse(sessionStorage.getItem("letal-musica") || "{}").paused) return true; // la pausó: no arranca sola
+      } catch (_) {}
+      return m.classList.contains("is-playing") || m.classList.contains("needs-tap");
+    }
+    function checkReady() {
+      const el = performance.now() - t0;
+      if (el >= MAX_MS || (el >= MIN_MS && backgroundReady() && musicSettled())) unlock();
+      else unlockTimer = window.setTimeout(checkReady, 150);
+    }
+    function unlock() {
+      if (!html.classList.contains("hero-locked")) return;
+      window.clearTimeout(unlockTimer);
+      html.classList.remove("hero-locked");
+      reveal();
+      if (logoBtn) logoBtn.disabled = true; // ya abierto: el botón queda como imagen, sin acción
+      document.removeEventListener("touchmove", onTouch);
+      document.removeEventListener("wheel", onWheel);
+      document.removeEventListener("keydown", onKey);
+      window.removeEventListener("scroll", onScroll);
+    }
+
+    if (AUTO_UNLOCK) unlockTimer = window.setTimeout(checkReady, 150); // apertura automática: no toca la música (ya sigue su curso)
+
+    // El logo solo abre la portada: no baja a ninguna sección
+    logoBtn?.addEventListener("click", () => {
+      unlock();
+      document.dispatchEvent(new Event("letal:entrar")); // para que arranque la música con este clic
+    });
+    // Cualquier otro enlace interno (botones de la portada, barra lateral) también abre
+    document.addEventListener(
+      "click",
+      (e) => {
+        const a = (e.target as Element | null)?.closest?.('a[href^="#"]');
+        if (a && html.classList.contains("hero-locked")) {
+          unlock();
+          document.dispatchEvent(new Event("letal:entrar"));
+        }
+      },
+      true,
+    );
+  }
+
+  initHeroLock();
+  document.addEventListener("astro:page-load", initHeroLock);
+</script>

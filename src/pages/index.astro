@@ -4,6 +4,7 @@ import RootLayout from "../layouts/RootLayout.astro";
 import { Image } from "astro:assets";
 import LogoLetal from "../assets/Letal_Vector.png";
 import Rails from "../components/Rails.astro";
+import MusicPlayer from "../components/MusicPlayer.astro";
 import { socialsFrom } from "../lib/social";
 import Hero from "../components/hero.astro";
 
@@ -12,6 +13,7 @@ import Galeria from "../components/secciones/galeria.astro";
 import Discografia from "../components/secciones/discografia.astro";
 import Eventos from "../components/secciones/eventos.astro";
 import Biografia from "../components/secciones/biografia.astro";
+import Noticias from "../components/secciones/noticias.astro";
 
 // Importa los estilos
 import "../styles/secciones.css";
@@ -50,11 +52,26 @@ type Disco = {
   };
 };
 
+type Noticia = {
+  fecha_iso?: string;
+  hasta_iso?: string;
+  titulo?: string;
+  texto?: string;
+  imagen?: string;
+  link?: string;
+  etiqueta?: string;
+  destino?: "" | "seccion" | "enlace";
+  seccion?: string;
+  disco?: string;
+  boton?: string;
+};
+
 type Seccion = {
   id: string;
   data: {
     title: string;
     section_type:
+      | "noticias"
       | "galeria"
       | "eventos"
       | "discografia"
@@ -69,6 +86,7 @@ type Seccion = {
     }[];
     discos?: Disco[];
     eventos?: { fecha: string; lugar: string; flyer?: string; link?: string }[];
+    noticias?: Noticia[];
     body?: string;
     imagen?: string; // <-- NUEVO (debe coincidir con el CMS)
     imagen_titulo?: string; // <-- NUEVO
@@ -97,9 +115,51 @@ function ordenarEventos(eventos: any[] = []) {
   return [...futuros, ...pasados];
 }
 
+// Noticias vigentes: se ocultan las que ya vencieron (campo "hasta"), la más nueva primero, máximo 12
+function noticiasVigentes(lista: any[] = []): Noticia[] {
+  return lista
+    .filter((n) => n && (n.titulo || "").trim() && (!n.hasta_iso || n.hasta_iso >= hoy))
+    .map((n, i) => ({ n, i }))
+    .sort((a, b) => (b.n.fecha_iso || "").localeCompare(a.n.fecha_iso || "") || a.i - b.i)
+    .map((x) => x.n)
+    .slice(0, 12);
+}
+
+// Música del reproductor (se elige en el panel, pestaña "Música"). No es una sección de la página.
+const musicaSec = (siteData.sections as any[]).find((s) => s.section_type === "musica" && s.visible !== false);
+// Tiempos "1:23", "83" o "1h2m3s" -> segundos (0 si está vacío o no se entiende)
+function aSegundos(v: unknown): number {
+  const s = String(v ?? "").trim().toLowerCase();
+  if (!s) return 0;
+  if (/^\d+$/.test(s)) return Number(s);
+  let m = s.match(/^(?:(\d+):)?(\d{1,2}):(\d{2})$/);
+  if (m) return Number(m[1] || 0) * 3600 + Number(m[2]) * 60 + Number(m[3]);
+  m = s.match(/^(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s)?$/);
+  if (m && (m[1] || m[2] || m[3])) return Number(m[1] || 0) * 3600 + Number(m[2] || 0) * 60 + Number(m[3] || 0);
+  return 0;
+}
+const idYoutube = (url: string) =>
+  url.match(/(?:youtube\.com\/watch\?(?:[^#]*&)?v=|youtu\.be\/|youtube\.com\/embed\/|youtube\.com\/shorts\/|youtube\.com\/live\/)([a-zA-Z0-9_-]{11})/)?.[1] || "";
+
+const pistas = ((musicaSec?.tracks as any[]) || [])
+  .map((t) => {
+    if (!t) return null;
+    const titulo = String(t.titulo || "").trim() || "Letal";
+    const comun = { titulo, inicio: aSegundos(t.inicio), fin: aSegundos(t.fin), canciones: String(t.canciones || "") };
+    if (t.tipo === "youtube") {
+      const id = idYoutube(String(t.youtube || ""));
+      return id ? { ...comun, yt: id } : null;
+    }
+    const src = typeof t.src === "string" ? t.src.trim() : "";
+    return src ? { ...comun, src: asset(src) } : null;
+  })
+  .filter(Boolean) as any[];
+
 // Procesa y ordena las secciones
 const sections: Seccion[] = (siteData.sections as any[])
-  .filter((s) => s.visible !== false && s.section_type !== "contacto")
+  .filter((s) => s.visible !== false && s.section_type !== "contacto" && s.section_type !== "musica")
+  // Una sección de noticias sin noticias vigentes no se muestra (evita un título vacío)
+  .filter((s) => s.section_type !== "noticias" || noticiasVigentes(s.noticias).length > 0)
   .map((s) => ({
     id: s.section_type,
     data: {
@@ -108,6 +168,7 @@ const sections: Seccion[] = (siteData.sections as any[])
       images: s.images || [],
       discos: s.discos || [],
       eventos: ordenarEventos(s.eventos),
+      noticias: noticiasVigentes(s.noticias),
       body: s.body || "",
       imagen: s.imagen,
       imagen_titulo: s.imagen_titulo,
@@ -123,6 +184,9 @@ const sections: Seccion[] = (siteData.sections as any[])
     },
   }))
   .sort((a, b) => a.data.order - b.data.order);
+
+// El logo de la portada baja a Noticias (si la sección existe y tiene noticias vigentes)
+const noticiasSec = sections.find((s) => s.data.section_type === "noticias");
 ---
 
 <RootLayout
@@ -131,6 +195,8 @@ const sections: Seccion[] = (siteData.sections as any[])
   sameAs={socials.map((s) => s.href)}
 >
   <main class="bg-black text-white">
+    <MusicPlayer pistas={pistas} autoplay={musicaSec?.autoplay !== false} volumen={Number(musicaSec?.volumen) || 50} />
+
     <Rails
       items={[{ id: "inicio", label: "Inicio" }, ...sections.map((s) => ({ id: s.id, label: s.data.title }))]}
       socials={socials}
@@ -141,6 +207,8 @@ const sections: Seccion[] = (siteData.sections as any[])
       title={heroData.title}
       backgroundImage={heroData.backgroundImage}
       scrollTarget={sections[0] ? `#${sections[0].id}` : "#"}
+      logoTarget={noticiasSec ? `#${noticiasSec.id}` : ""}
+      lock={heroData.bloquear !== false}
       socials={socials}
     />
 
@@ -203,6 +271,10 @@ const sections: Seccion[] = (siteData.sections as any[])
             </div>
 
             {/* ===== COMPONENTES DE SECCIÓN CON DATOS DEL CMS ===== */}
+            {sec.data.section_type === "noticias" && (
+              <Noticias noticias={sec.data.noticias || []} secciones={sections.map((s) => s.id)} />
+            )}
+
             {sec.data.section_type === "galeria" && (
               <Galeria images={sec.data.images || []} />
             )}

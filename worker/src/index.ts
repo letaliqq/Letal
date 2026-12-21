@@ -7,8 +7,8 @@
  *     GET    /api/admin/me
  *     GET    /api/admin/content
  *     PUT    /api/admin/content/:key
- *     POST   /api/admin/upload?kind=image|video
- *     GET    /api/admin/media?kind=image|video&cursor=
+ *     POST   /api/admin/upload?kind=image|video|audio
+ *     GET    /api/admin/media?kind=image|video|audio&cursor=
  *     DELETE /api/admin/media?key=
  *     POST   /api/admin/publish
  *     GET    /api/admin/status
@@ -36,12 +36,13 @@ export interface Env {
   DEV_EMAIL?: string;
 }
 
-const SECTION_TYPES = ["galeria", "discografia", "eventos", "biografia", "contacto"] as const;
+const SECTION_TYPES = ["noticias", "galeria", "discografia", "eventos", "biografia", "contacto", "musica"] as const;
 const ALLOWED_KEYS = new Set<string>(["hero", ...SECTION_TYPES.map((t) => `section:${t}`)]);
 
 const MAX_CONTENT_BYTES = 1_000_000;
 const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
 const MAX_VIDEO_BYTES = 25 * 1024 * 1024;
+const MAX_AUDIO_BYTES = 15 * 1024 * 1024;
 const PUBLISH_COOLDOWN_SECONDS = 60;
 
 // Campos que contienen direcciones: solo se aceptan http(s)://, rutas que empiezan con / o vacío.
@@ -91,6 +92,13 @@ export default {
       console.error(err);
       return json({ error: "Error interno del servidor." }, 500);
     }
+  },
+
+  // Una vez por semana (ver "triggers" en wrangler.jsonc): GitHub apaga los procesos programados de los
+  // repositorios públicos sin actividad por 60 días. Reactivarlo mantiene vivos la actualización diaria y el botón Publicar.
+  async scheduled(_event: ScheduledController, env: Env): Promise<void> {
+    if (env.DEV_BYPASS === "true" || !env.GITHUB_TOKEN) return;
+    await enableWorkflow(env);
   },
 };
 
@@ -153,7 +161,7 @@ async function adminRoutes(request: Request, env: Env, url: URL, user: string): 
 
   if (path === "/api/admin/media" && method === "DELETE") {
     const key = url.searchParams.get("key") ?? "";
-    if (!/^(images|videos)\/[A-Za-z0-9._\/-]+$/.test(key) || key.includes("..")) {
+    if (!/^(images|videos|audios)\/[A-Za-z0-9._\/-]+$/.test(key) || key.includes("..")) {
       throw new HttpError(400, "Archivo no válido.");
     }
     await env.MEDIA.delete(key);
@@ -234,13 +242,15 @@ function validateUrls(node: unknown, depth = 0): void {
 /* Archivos (R2)                                                       */
 /* ------------------------------------------------------------------ */
 
-const MIME_TO_EXT: Record<string, { ext: string; kind: "image" | "video" }> = {
+const MIME_TO_EXT: Record<string, { ext: string; kind: "image" | "video" | "audio" }> = {
   "image/jpeg": { ext: "jpg", kind: "image" },
   "image/png": { ext: "png", kind: "image" },
   "image/webp": { ext: "webp", kind: "image" },
   "image/avif": { ext: "avif", kind: "image" },
   "video/mp4": { ext: "mp4", kind: "video" },
   "video/webm": { ext: "webm", kind: "video" },
+  "audio/mpeg": { ext: "mp3", kind: "audio" },
+  "audio/mp4": { ext: "m4a", kind: "audio" },
 };
 
 function sniffMatches(mime: string, b: Uint8Array): boolean {
@@ -254,7 +264,11 @@ function sniffMatches(mime: string, b: Uint8Array): boolean {
       return ascii(0, 4) === "RIFF" && ascii(8, 4) === "WEBP";
     case "image/avif":
     case "video/mp4":
+    case "audio/mp4":
       return ascii(4, 4) === "ftyp";
+    case "audio/mpeg":
+      // MP3: con etiqueta ID3 al inicio, o directo con la cabecera de un cuadro de audio
+      return ascii(0, 3) === "ID3" || (b[0] === 0xff && (b[1] & 0xe0) === 0xe0);
     case "video/webm":
       return b[0] === 0x1a && b[1] === 0x45 && b[2] === 0xdf && b[3] === 0xa3;
     default:
@@ -264,15 +278,15 @@ function sniffMatches(mime: string, b: Uint8Array): boolean {
 
 async function upload(request: Request, env: Env, url: URL): Promise<Response> {
   const kind = url.searchParams.get("kind");
-  if (kind !== "image" && kind !== "video") throw new HttpError(400, "Tipo de archivo no válido.");
+  if (kind !== "image" && kind !== "video" && kind !== "audio") throw new HttpError(400, "Tipo de archivo no válido.");
 
   const mime = (request.headers.get("Content-Type") ?? "").split(";")[0].trim().toLowerCase();
   const info = MIME_TO_EXT[mime];
   if (!info || info.kind !== kind) {
-    throw new HttpError(415, "Formato no permitido. Usa JPG, PNG, WebP o AVIF para fotos, y MP4 o WebM para videos.");
+    throw new HttpError(415, "Formato no permitido. Usa JPG, PNG, WebP o AVIF para fotos, MP4 o WebM para videos, y MP3 o M4A para canciones.");
   }
 
-  const limit = kind === "image" ? MAX_IMAGE_BYTES : MAX_VIDEO_BYTES;
+  const limit = kind === "image" ? MAX_IMAGE_BYTES : kind === "audio" ? MAX_AUDIO_BYTES : MAX_VIDEO_BYTES;
   const declared = Number(request.headers.get("Content-Length") ?? "0");
   if (declared > limit) throw new HttpError(413, `El archivo supera el máximo de ${Math.round(limit / 1048576)} MB.`);
 
@@ -295,7 +309,7 @@ async function upload(request: Request, env: Env, url: URL): Promise<Response> {
 
 async function listMedia(env: Env, url: URL): Promise<Response> {
   const kind = url.searchParams.get("kind");
-  const prefix = kind === "video" ? "videos/" : kind === "image" ? "images/" : "";
+  const prefix = kind === "video" ? "videos/" : kind === "image" ? "images/" : kind === "audio" ? "audios/" : "";
   const cursor = url.searchParams.get("cursor") ?? undefined;
 
   const listed = await env.MEDIA.list({ prefix, limit: 100, cursor });
@@ -312,7 +326,7 @@ function mediaUrl(env: Env, key: string): string {
 
 /** Solo local: entrega un archivo del R2 simulado, con soporte de Range (necesario para los videos). */
 async function devMedia(request: Request, env: Env, key: string): Promise<Response> {
-  if (!/^(images|videos)\/[A-Za-z0-9._\/-]+$/.test(key) || key.includes("..")) throw new HttpError(404, "No encontrado.");
+  if (!/^(images|videos|audios)\/[A-Za-z0-9._\/-]+$/.test(key) || key.includes("..")) throw new HttpError(404, "No encontrado.");
   const head = await env.MEDIA.head(key);
   if (!head) throw new HttpError(404, "No encontrado.");
 
@@ -353,6 +367,19 @@ function githubHeaders(env: Env): Record<string, string> {
   };
 }
 
+/** Reactiva el proceso de publicación en GitHub. Si ya está activo, no cambia nada. Nunca lanza error. */
+async function enableWorkflow(env: Env): Promise<void> {
+  try {
+    const res = await fetch(
+      `https://api.github.com/repos/${env.GITHUB_REPO}/actions/workflows/${env.GITHUB_WORKFLOW}/enable`,
+      { method: "PUT", headers: githubHeaders(env) },
+    );
+    if (!res.ok) console.error("No se pudo reactivar el proceso de GitHub", res.status, await res.text());
+  } catch (err) {
+    console.error("No se pudo reactivar el proceso de GitHub", err);
+  }
+}
+
 async function publish(env: Env): Promise<Response> {
   // Desarrollo local: no hay nada que reconstruir; el sitio local lee los cambios directo del panel.
   if (env.DEV_BYPASS === "true") return json({ ok: true, local: true });
@@ -375,6 +402,8 @@ async function publish(env: Env): Promise<Response> {
   if (!claim.meta.changes) {
     throw new HttpError(429, "Ya se publicó hace un momento. Espera un minuto antes de publicar otra vez.");
   }
+
+  await enableWorkflow(env); // por si GitHub lo apagó por falta de actividad
 
   const res = await fetch(
     `https://api.github.com/repos/${env.GITHUB_REPO}/actions/workflows/${env.GITHUB_WORKFLOW}/dispatches`,
@@ -522,6 +551,6 @@ async function requireOwner(request: Request, env: Env): Promise<string> {
 function json(data: unknown, status = 200, extra: Record<string, string> = {}): Response {
   return new Response(JSON.stringify(data), {
     status,
-    headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", ...extra },
+    headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", ...extra },
   });
 }

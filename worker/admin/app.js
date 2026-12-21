@@ -4,29 +4,34 @@
 
   /* ------------------------------ Configuración ------------------------------ */
   const SECTIONS = [
+    { type: "noticias", label: "Noticias" },
     { type: "galeria", label: "Galería" },
     { type: "discografia", label: "Discografía" },
     { type: "eventos", label: "Eventos" },
     { type: "biografia", label: "Biografía" },
     { type: "contacto", label: "Redes y correo" },
+    { type: "musica", label: "Música" },
   ];
   const TABS = [
     { id: "portada", label: "Portada" },
-    ...SECTIONS.map((s) => ({ id: s.type, label: s.label })),
+    ...SECTIONS.filter((s) => s.type !== "musica").map((s) => ({ id: s.type, label: s.label })), // la música se edita dentro de Portada
     { id: "orden", label: "Orden de secciones" },
   ];
   const MONTHS = ["ENE", "FEB", "MAR", "ABR", "MAY", "JUN", "JUL", "AGO", "SEP", "OCT", "NOV", "DIC"];
   const PHOTO_CATEGORIES = ["conciertos", "backstage", "fans", "estudio", "promo"];
   const MAX_VIDEO_MB = 25;
+  const MAX_AUDIO_MB = 15;
   const WARN_VIDEO_MB = 15;
   const WARN_VIDEO_SECONDS = 30;
 
   const DEFAULTS = {
+    noticias: { title: "NOTICIAS", noticias: [] },
     galeria: { title: "GALERÍA", images: [] },
     discografia: { title: "DISCOGRAFÍA", discos: [] },
     eventos: { title: "PRÓXIMOS EVENTOS", eventos: [] },
     biografia: { title: "BIOGRAFÍA", body: "", imagen: "", imagen_titulo: "", imagen_posicion: "derecha" },
     contacto: { title: "CONTACTO", contacto: [], contacto_directo: [] },
+    musica: { title: "MÚSICA", autoplay: true, volumen: "50", tracks: [] },
   };
 
   const state = {
@@ -38,6 +43,11 @@
     status: null,
     busy: false,
     // Estado de la pestaña Galería (filtros, foto abierta y valores para las próximas subidas)
+    // Qué elemento de cada lista está abierto (acordeón), qué bloques y "Más opciones" están abiertos
+    open: {},
+    openBlock: {},
+    more: {},
+    focusNew: null,
     gal: { q: "", cat: "", album: "", open: null, limit: 40, up: { cat: "", album: "", date: new Date().toISOString().slice(0, 10) } },
   };
 
@@ -81,10 +91,23 @@
     updateTabDots();
   }
 
-  function toast(msg, kind = "ok", ms = 4500) {
+  function toast(msg, kind = "ok", ms = 4500, action) {
     const el = document.createElement("div");
     el.className = `toast ${kind === "ok" ? "" : kind}`;
-    el.textContent = msg;
+    const span = document.createElement("span");
+    span.textContent = msg;
+    el.appendChild(span);
+    if (action) {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "toast-action";
+      b.textContent = action.label;
+      b.addEventListener("click", () => {
+        el.remove();
+        action.run();
+      });
+      el.appendChild(b);
+    }
     $toasts.appendChild(el);
     setTimeout(() => el.remove(), ms);
   }
@@ -212,6 +235,28 @@
     }
   }
 
+  async function uploadAudioFor() {
+    const [file] = await pickFiles("audio/mpeg,audio/mp4,.mp3,.m4a");
+    if (!file) return null;
+    const ext = (file.name.split(".").pop() || "").toLowerCase();
+    const mime = ext === "mp3" ? "audio/mpeg" : ext === "m4a" ? "audio/mp4" : "";
+    if (!mime) throw new Error("Usa una canción en formato MP3 o M4A.");
+    const mb = file.size / 1048576;
+    if (mb > MAX_AUDIO_MB) {
+      throw new Error(`Esa canción pesa ${mb.toFixed(0)} MB y el máximo es ${MAX_AUDIO_MB} MB. Expórtala como MP3 a 128 o 192 kbps y vuelve a intentarlo.`);
+    }
+    const pg = document.createElement("div");
+    pg.className = "toast warn";
+    pg.innerHTML = `Subiendo canción… <progress max="1" value="0"></progress>`;
+    $toasts.appendChild(pg);
+    try {
+      const url = await uploadBlob(new Blob([file], { type: mime }), "audio", (p) => (pg.querySelector("progress").value = p));
+      return { url, name: file.name.replace(/\.[^.]+$/, "").replace(/[_]+/g, " ").trim() };
+    } finally {
+      pg.remove();
+    }
+  }
+
   /* ------------------------------ Componentes de formulario ------------------------------ */
   const field = (label, path, { type = "text", hint = "", placeholder = "", kind = "" } = {}) => `
     <label class="field">${esc(label)}
@@ -275,9 +320,9 @@
         ? `<video class="preview" src="${esc(previewSrc(src))}" muted loop playsinline controls preload="metadata"></video>`
         : `<img class="preview" src="${esc(previewSrc(src))}" alt="" loading="lazy" />`;
     return `
-    <section class="card">
-      <h3>Fondo de la sección</h3>
-      <p class="muted">Sube una imagen o un video: el panel detecta cuál es. Los videos se repiten sin parar y sin sonido (MP4 o WebM, menos de ${MAX_VIDEO_MB} MB). Las imágenes se ajustan solas.</p>
+    <div class="subblock">
+      <h4>Fondo de la sección</h4>
+      ${help(`Es la imagen o el video que se ve detrás de esta sección. Sube cualquiera de los dos: el panel detecta cuál es. Los videos se repiten sin parar y sin sonido (MP4 o WebM, menos de ${MAX_VIDEO_MB} MB); las imágenes se ajustan solas. “Intensidad del fondo” lo aclara u oscurece para que el texto se lea bien. Si cambias el fondo, el anterior deja de usarse pero sigue guardado en el almacenamiento.`, "Cómo funciona el fondo")}
       <div class="img-field">
         ${preview}
         ${src ? `<span class="muted">Detectado: ${type === "video" ? "video" : "imagen"}</span>` : ""}
@@ -289,7 +334,7 @@
       ${src ? `<label class="field">Intensidad del fondo: <strong>${Math.round(opacity * 100)}%</strong>
         <input type="range" min="0" max="1" step="0.05" value="${esc(opacity)}" data-bind="${esc(p)}.opacity" data-kind="number" />
       </label>` : ""}
-    </section>`;
+    </div>`;
   }
 
   const moveButtons = (listPath, i, len) => `
@@ -298,30 +343,143 @@
     <button type="button" class="btn small danger" data-action="remove" data-path="${esc(listPath)}" data-i="${i}">Borrar</button>`;
 
   /* ------------------------------ Vistas ------------------------------ */
-  function sectionBasics(type, extra = "") {
-    const b = `sections.${type}`;
+  const SECTION_LABEL = Object.fromEntries(SECTIONS.map((s) => [s.type, s.label]));
+  const foldMeta = (s) => (s ? `<span class="fold-meta">${s}</span>` : "");
+
+  // Resumen que se ve aun con el bloque cerrado (se vuelve a calcular al cambiar los datos)
+  function blockMetaFor(key) {
+    if (key.startsWith("settings.")) {
+      const b = `sections.${key.slice(9)}`;
+      const src = get(`${b}.background.src`);
+      const fondo = src ? (get(`${b}.background.type`) === "image" ? "imagen" : "video") : "sin fondo";
+      return `${get(`${b}.visible`) !== false ? "Visible en la web" : "Oculta"} · Fondo: ${fondo}`;
+    }
+    if (key === "hero.texto") return get("hero.bloquear") !== false ? "Con bloqueo hasta tocar el logo" : "Sin bloqueo";
+    if (key === "hero.fondo") return get("hero.videoSrc") ? "Video" : get("hero.backgroundImage") ? "Imagen" : "Sin fondo";
+    if (key === "musica") {
+      const b = "sections.musica";
+      const n = (get(`${b}.tracks`) || []).length;
+      return `${n} ${n === 1 ? "canción" : "canciones"} · ${get(`${b}.visible`) !== false ? "Visible" : "Oculto"} · ${get(`${b}.autoplay`) !== false ? "Suena al entrar" : "Solo al tocar play"}`;
+    }
+    return "";
+  }
+  function refreshBlockMeta() {
+    $app.querySelectorAll("details.block").forEach((d) => {
+      const m = d.querySelector("summary .fold-meta");
+      if (m) m.innerHTML = esc(blockMetaFor(d.dataset.block));
+    });
+  }
+
+  // Tarjeta plegable: el título y un resumen quedan siempre visibles; el contenido se abre al tocar.
+  function block(key, title, body, defaultOpen = false) {
+    const open = state.openBlock[key] ?? defaultOpen;
     return `
-    <section class="card">
-      <h3>Datos generales</h3>
+    <details class="card block" data-block="${esc(key)}" ${open ? "open" : ""}>
+      <summary><h3>${esc(title)}</h3>${foldMeta(esc(blockMetaFor(key)))}<span class="fold-chev" aria-hidden="true"></span></summary>
+      <div class="block-body">${body}</div>
+    </details>`;
+  }
+
+  // Datos de la sección que casi nunca se tocan (título, visible, fondo): cerrados para que el contenido quede arriba.
+  function sectionSettings(type) {
+    const b = `sections.${type}`;
+    return block(`settings.${type}`, "Ajustes de la sección", `${help("El título es el encabezado grande de la sección en la web. Si desmarcas “Mostrar esta sección”, desaparece de la web y de los puntos laterales, pero no se borra nada: puedes volver a mostrarla cuando quieras. El orden de las secciones se cambia en la pestaña “Orden de secciones”.", "Para qué sirven estos ajustes")}
       ${field("Título de la sección", `${b}.title`)}
       ${checkbox("Mostrar esta sección en la web", `${b}.visible`)}
-      ${extra}
-    </section>`;
+      ${backgroundCard(b)}`);
   }
+
+  // Campos poco usados: se guardan igual, pero no ocupan lugar hasta que se abren.
+  function more(key, label, body, filled = 0) {
+    const open = !!state.more[key];
+    return `<details class="more" data-more="${esc(key)}" ${open ? "open" : ""}>
+      <summary>${esc(label)}${filled ? ` <span class="fold-count">${filled} con datos</span>` : ""}</summary>
+      <div class="more-body">${body}</div>
+    </details>`;
+  }
+
+  const hoyIso = () => new Date().toISOString().slice(0, 10);
+  const estadoNoticia = (n) =>
+    n.hasta_iso && n.hasta_iso < hoyIso()
+      ? ["Vencida: ya no se muestra", "past"]
+      : !(n.titulo || "").trim()
+        ? ["Sin título: no se muestra", "past"]
+        : ["Se muestra en la web", "next"];
+  const estadoEvento = (e) =>
+    !e.fecha_iso ? ["Sin fecha: se muestra como próximo", "off"] : e.fecha_iso < hoyIso() ? ["Ya pasó: va a “Eventos anteriores”", "past"] : ["Próximo", "next"];
+  // A dónde lleva una noticia al hacer clic (las antiguas, con solo "link", cuentan como enlace externo)
+  const NEWS_SECTIONS = [["discografia", "Discografía"], ["eventos", "Próximos eventos"], ["galeria", "Galería"], ["biografia", "Biografía"]];
+  const newsDest = (n) => n.destino || ((n.link || "").trim() ? "enlace" : "");
+  function destinoTxt(n) {
+    const d = newsDest(n);
+    if (d === "enlace") return (n.link || "").trim() ? "↗ Enlace" : "";
+    if (d === "seccion") {
+      const s = NEWS_SECTIONS.find(([v]) => v === n.seccion);
+      if (!s) return "";
+      return `→ ${s[1]}${n.seccion === "discografia" && n.disco ? `: ${n.disco}` : ""}`;
+    }
+    return "";
+  }
+  const chip = ([txt, cls]) => `<span class="chip ${cls === "next" ? "" : "off"}">${esc(txt)}</span>`;
+
+  // Título y resumen de cada elemento plegable (ya escapados)
+  function foldInfo(kind, list, i) {
+    const it = (get(list) || [])[i] || {};
+    if (kind === "noticia") {
+      const dst = destinoTxt(it);
+      return { title: esc(it.titulo || "Noticia sin título"), meta: `${esc(dateTxt(it.fecha_iso))} · ${chip(estadoNoticia(it))}${dst ? ` · ${esc(dst)}` : ""}`, thumb: it.imagen };
+    }
+    if (kind === "evento") return { title: `${esc(it.fecha || "Sin fecha")} — ${esc(it.lugar || "Sin lugar")}`, meta: chip(estadoEvento(it)), thumb: it.flyer };
+    if (kind === "disco") return { title: esc(it.titulo || `Disco ${i + 1}`), meta: `${esc(it.año || "Sin año")} · ${it.plataformas && it.plataformas.youtube ? "Con reproductor" : "Sin enlace de YouTube"}`, thumb: it.cover };
+    // canción
+    const n = contarTiempos(it.canciones);
+    const origen = it.tipo === "youtube" ? (it.youtube ? "YouTube" : "YouTube sin enlace") : it.src ? "Archivo" : "Sin archivo";
+    const tramo = n ? ` · ${n} canciones` : it.inicio || it.fin ? ` · ${esc(it.inicio || "0:00")}–${esc(it.fin || "final")}` : "";
+    return { title: `${i + 1}. ${esc(it.titulo || "Canción sin título")}`, meta: origen + tramo, thumb: "" };
+  }
+
+  // Elemento de una lista: una fila compacta que se abre al tocarla (se abre uno a la vez).
+  function foldItem({ kind, list, i, actions = "", body }) {
+    const info = foldInfo(kind, list, i);
+    const open = state.open[list] === i;
+    const thumb = kind === "track" ? "" : info.thumb ? `<img class="fold-thumb" src="${esc(previewSrc(info.thumb))}" alt="" loading="lazy" />` : `<span class="fold-thumb empty" aria-hidden="true"></span>`;
+    return `
+    <details class="item fold" data-kind="${kind}" data-list="${esc(list)}" data-i="${i}" ${open ? "open" : ""}>
+      <summary>
+        ${thumb}
+        <span class="fold-title"><strong>${info.title}</strong>${foldMeta(info.meta)}</span>
+        ${actions ? `<span class="item-actions">${actions}</span>` : ""}
+        <span class="fold-chev" aria-hidden="true"></span>
+      </summary>
+      <div class="fold-body">
+        ${body}
+        <div class="fold-foot"><button type="button" class="btn small danger" data-action="remove" data-path="${esc(list)}" data-i="${i}">Borrar</button></div>
+      </div>
+    </details>`;
+  }
+  const moveOnly = (listPath, i, len) => `
+    <button type="button" class="btn small" data-action="move" data-path="${esc(listPath)}" data-i="${i}" data-dir="-1" ${i === 0 ? "disabled" : ""} aria-label="Subir">↑</button>
+    <button type="button" class="btn small" data-action="move" data-path="${esc(listPath)}" data-i="${i}" data-dir="1" ${i === len - 1 ? "disabled" : ""} aria-label="Bajar">↓</button>`;
+
+  // Frase corta bajo el título de cada pestaña: qué es esa parte de la web y qué se hace aquí
+  const intro = (text) => `<p class="intro">${text}</p>`;
+
+  // Texto de ayuda largo: queda plegado para no empujar el formulario hacia abajo.
+  const help = (text, title = "¿Cómo funciona?") => `<details class="help"><summary>${esc(title)}</summary><p class="muted">${text}</p></details>`;
 
   function viewPortada() {
     return `
     <h2>Portada</h2>
-    <section class="card">
-      <h3>Texto</h3>
-      ${field("Frase bajo el logo", "hero.title", { hint: "Aparece pequeña, en mayúsculas, justo debajo del logo. Ejemplo: Fear, Bloody, Horror and Pain." })}
-      <p class="muted">Los íconos de redes y el correo de la portada se editan en la pestaña “Redes y correo”.</p>
-    </section>
-    <section class="card">
-      <h3>Fondo de la portada</h3>
-      ${videoField("Video de fondo", "hero.videoSrc", `Se repite sin parar y sin sonido. Pesa menos de ${MAX_VIDEO_MB} MB (1080p comprimido sirve). Los más livianos cargan más rápido en el celular.`)}
-      ${imageField("Imagen de respaldo", "hero.backgroundImage", { max: 2000, hint: "Se usa solo mientras el video carga o si no hay video." })}
-    </section>`;
+    ${intro("Es lo primero que ve quien entra a la web: la frase sobre el logo, el video de fondo y la música.")}
+    ${help("1. Cambia lo que necesites. 2. Toca “Guardar cambios” (barra de abajo). 3. Toca “Publicar cambios” (arriba a la derecha): la web se actualiza en unos minutos. Hasta que publiques, la web sigue como estaba. Si borras algo sin querer, usa “Deshacer” en el aviso que aparece.", "Cómo se actualiza la web")}
+    ${block("hero.texto", "Texto", `${field("Frase sobre el logo", "hero.title", { hint: "Va pequeña y en mayúsculas, justo encima del logo." })}
+      ${checkbox("Bloquear la portada hasta que toquen el logo", "hero.bloquear")}
+      ${help("Al entrar, la página no se puede desplazar hasta que la persona toque el logo de LETAL; un texto bajo el logo se lo indica. Ese toque también hace que empiece a sonar la música (los navegadores solo lo permiten después de una interacción). Al tocar el logo, además, la página baja a Noticias. Si lo desmarcas, la web se desplaza libremente.", "Sobre el bloqueo")}
+      <p class="muted">Los íconos de redes y el correo se editan en la pestaña “Redes y correo”.</p>`, true)}
+    ${block("hero.fondo", "Fondo de la portada", `${help(`El video se ve detrás del logo, se repite sin parar y no tiene sonido. Formato MP4 o WebM, hasta ${MAX_VIDEO_MB} MB. Funciona mejor corto (10 a 20 segundos) y comprimido: los más livianos cargan más rápido en el celular. La imagen de respaldo se ve mientras el video carga o si no hay video. Si cambias el video, el anterior deja de usarse pero sigue guardado en el almacenamiento.`, "Cómo preparar el fondo")}
+      ${videoField("Video de fondo", "hero.videoSrc", `Se repite sin parar y sin sonido.`)}
+      ${imageField("Imagen de respaldo", "hero.backgroundImage", { max: 2000, hint: "Se usa solo mientras el video carga o si no hay video." })}`)}
+    ${musicaCards()}`;
   }
 
   /* ------------------------------ Galería ------------------------------ */
@@ -430,8 +588,8 @@
     const catOpts = uniqueLabels([...PHOTO_CATEGORIES, ...cats.values()]);
     return `
     <h2>Galería</h2>
-    ${sectionBasics("galeria")}
-    ${backgroundCard(b)}
+    ${intro("Las fotos de la banda, agrupadas por álbum o evento. Agrega varias a la vez y toca cada una para editarla.")}
+    ${sectionSettings("galeria")}
     <section class="card">
       <div class="card-head">
         <h3>Fotos <span class="muted" id="gal-count">${esc(galCountText())}</span></h3>
@@ -440,6 +598,7 @@
       <datalist id="cats">${[...catOpts.values()].map((c) => `<option value="${esc(c)}">`).join("")}</datalist>
       <datalist id="albums">${[...albums.values()].map((c) => `<option value="${esc(c)}">`).join("")}</datalist>
 
+      ${help("1. Escribe la categoría, el álbum y la fecha que quieres para las próximas fotos. 2. Toca “Agregar fotos” y elige todas las que quieras: entran con esos datos y se comprimen solas. 3. Toca una foto de la lista para cambiar su título, descripción, categoría o álbum, o para borrarla. En la web, las fotos con el mismo álbum se agrupan, y las que no tienen álbum van a “Otras fotos”. Las categorías sirven de filtro cuando hay varias. No importa si escribes con mayúsculas o minúsculas.", "Cómo agregar y ordenar fotos")}
       <div class="preset">
         <strong>Al agregar fotos, ponerles:</strong>
         <div class="preset-grid">
@@ -453,7 +612,6 @@
             <input type="date" data-gal="up-date" value="${esc(g.up.date)}" />
           </label>
         </div>
-        <p class="muted">Puedes elegir varias fotos a la vez: todas entran con estos datos y se comprimen solas. No importa si escribes con mayúsculas o minúsculas.</p>
       </div>
 
       <div class="toolbar">
@@ -479,71 +637,254 @@
     const discos = get(`${b}.discos`) || [];
     return `
     <h2>Discografía</h2>
-    ${sectionBasics("discografia")}
-    ${backgroundCard(b)}
+    ${intro("Los discos de la banda. En la web, al tocar una portada se abre un reproductor con el video de YouTube y los enlaces a las plataformas.")}
+    ${sectionSettings("discografia")}
     <section class="card">
       <div class="card-head">
         <h3>Discos (${discos.length})</h3>
         <button type="button" class="btn primary" data-action="add-disco">Agregar disco</button>
       </div>
-      <p class="muted">En la web las portadas salen en fila, de la más nueva a la más antigua según el año. Al tocar una se abre el reproductor.</p>
+      ${help("Las portadas salen en fila, de la más nueva a la más antigua según el año. Para que un disco se pueda escuchar necesita el enlace de YouTube o, al menos, un enlace de plataforma (Spotify, Apple Music o Deezer); sin ninguno, la portada se ve pero no se puede abrir. Con “Canciones con tiempos”, el reproductor muestra un botón por canción para saltar a ese minuto del video. Las noticias pueden llevar directo a un disco: lo eligen por su título.", "Cómo funciona un disco")}
       ${discos.length === 0 ? `<div class="empty-list">Todavía no hay discos.</div>` : ""}
-      ${discos.map((d, i) => `
-      <div class="item">
-        <div class="item-head"><strong>${esc(d.titulo || `Disco ${i + 1}`)}</strong><div class="item-actions"><button type="button" class="btn small danger" data-action="remove" data-path="${b}.discos" data-i="${i}">Borrar</button></div></div>
-        <div class="photo-layout">
-          ${imageField("Portada", `${b}.discos.${i}.cover`, { max: 1200, square: true, hint: "Cuadrada, de 1000 px o más." })}
-          <div style="display:grid;gap:12px">
-            ${field("Título del disco", `${b}.discos.${i}.titulo`)}
-            ${field("Año", `${b}.discos.${i}.año`, { placeholder: "2023", hint: "Define el orden en la web." })}
-            ${field("Enlace de YouTube (reproductor)", `${b}.discos.${i}.plataformas.youtube`, { type: "url", placeholder: "https://www.youtube.com/watch?v=…", hint: "El reproductor de la web usa este video. Sin enlace de YouTube no hay reproductor." })}
-            ${textarea("Canciones con tiempos (opcional)", `${b}.discos.${i}.canciones`, { rows: 8, hint: "Una por línea, con el tiempo al inicio. Ejemplo: 0:00 Intro, 3:45 Segunda canción. Puedes pegar tal cual los capítulos de la descripción del video en YouTube." })}
-            ${field("Enlace de Spotify", `${b}.discos.${i}.plataformas.spotify`, { type: "url", placeholder: "https://open.spotify.com/…", hint: "Se muestra como enlace debajo del reproductor." })}
+      ${discos
+        .map((d, i) => {
+          const p = `${b}.discos.${i}`;
+          const pl = d.plataformas || {};
+          const otras = [pl.spotify, pl.apple, pl.deezer].filter(Boolean).length;
+          return foldItem({
+            kind: "disco",
+            list: `${b}.discos`,
+            i,
+            body: `<div class="photo-layout">
+          ${imageField("Portada", `${p}.cover`, { max: 1200, square: true, hint: "Cuadrada, de 1000 px o más." })}
+          <div class="stack">
+            ${field("Título del disco", `${p}.titulo`)}
+            ${field("Año", `${p}.año`, { placeholder: "2023", hint: "Define el orden en la web." })}
+            ${field("Enlace de YouTube (reproductor)", `${p}.plataformas.youtube`, { type: "url", placeholder: "https://www.youtube.com/watch?v=…", hint: "Sin este enlace no hay reproductor." })}
+            ${textarea("Canciones con tiempos (opcional)", `${p}.canciones`, { rows: 5, hint: "Una por línea, con el tiempo al inicio: 0:00 Intro. Puedes pegar los capítulos de la descripción del video." })}
+            ${more(p, "Otras plataformas (Spotify, Apple Music, Deezer)", `${field("Enlace de Spotify", `${p}.plataformas.spotify`, { type: "url", placeholder: "https://open.spotify.com/…" })}
             <div class="grid2">
-              ${field("Enlace de Apple Music (opcional)", `${b}.discos.${i}.plataformas.apple`, { type: "url", placeholder: "https://music.apple.com/…" })}
-              ${field("Enlace de Deezer (opcional)", `${b}.discos.${i}.plataformas.deezer`, { type: "url", placeholder: "https://www.deezer.com/…" })}
-            </div>
+              ${field("Apple Music", `${p}.plataformas.apple`, { type: "url", placeholder: "https://music.apple.com/…" })}
+              ${field("Deezer", `${p}.plataformas.deezer`, { type: "url", placeholder: "https://www.deezer.com/…" })}
+            </div>`, otras)}
           </div>
-        </div>
-      </div>`).join("")}
+        </div>`,
+          });
+        })
+        .join("")}
     </section>`;
   }
 
   function viewEventos() {
     const b = "sections.eventos";
     const list = get(`${b}.eventos`) || [];
-    const hoy = new Date().toISOString().slice(0, 10);
-    const estado = (e) => (!e.fecha_iso ? ["Sin fecha: se muestra como próximo", "off"] : e.fecha_iso < hoy ? ["Ya pasó: va a “Eventos anteriores”", "past"] : ["Próximo", "next"]);
     return `
     <h2>Eventos</h2>
-    ${sectionBasics("eventos")}
-    ${backgroundCard(b)}
+    ${intro("Los conciertos de la banda. Cada evento necesita su fecha: con ella se muestra como próximo o pasa solo a “Eventos anteriores”.")}
+    ${sectionSettings("eventos")}
     <section class="card">
       <div class="card-head">
         <h3>Eventos (${list.length})</h3>
         <button type="button" class="btn primary" data-action="add-evento">Nuevo evento</button>
       </div>
-      <p class="muted">Los próximos se muestran grandes. Los que ya pasaron se guardan solos en “Eventos anteriores”, un cuadro desplegable al final de la sección. Para que esto funcione, cada evento necesita su fecha. La web se actualiza sola cada día.</p>
+      ${help(`Los próximos se muestran grandes. Los que ya pasaron se guardan solos en “Eventos anteriores”, un cuadro desplegable al final de la sección. La web se actualiza sola cada día, así que un evento pasa a “anteriores” sin que hagas nada. Si un evento tiene “Enlace de entradas” (en “Enlace de entradas” de cada evento), muestra el botón “Comprar boletos”, que abre ese enlace; si no, dice “Próximamente”.`, "Cómo funcionan los eventos")}
       ${list.length === 0 ? `<div class="empty-list">Todavía no hay eventos.</div>` : ""}
-      ${list.map((e, i) => {
-        const [txt, cls] = estado(e);
-        return `
-      <div class="item">
-        <div class="item-head"><div><strong>${esc(e.fecha || "Sin fecha")} — ${esc(e.lugar || "Sin lugar")}</strong><br /><span class="chip ${cls === "next" ? "" : "off"}">${esc(txt)}</span></div>
-          <div class="item-actions"><button type="button" class="btn small danger" data-action="remove" data-path="${b}.eventos" data-i="${i}">Borrar</button></div></div>
-        <div class="photo-layout">
-          ${imageField("Flyer", `${b}.eventos.${i}.flyer`, { hint: "Se ve grande en la web y se amplía al tocarlo." })}
-          <div style="display:grid;gap:12px">
+      ${list
+        .map((e, i) => {
+          const p = `${b}.eventos.${i}`;
+          return foldItem({
+            kind: "evento",
+            list: `${b}.eventos`,
+            i,
+            body: `<div class="photo-layout">
+          ${imageField("Flyer", `${p}.flyer`, { hint: "Se ve grande en la web y se amplía al tocarlo." })}
+          <div class="stack">
             <label class="field">Fecha
-              <input type="date" data-bind="${b}.eventos.${i}" data-kind="event-date" value="${esc(e.fecha_iso || "")}" />
+              <input type="date" data-bind="${p}" data-kind="event-date" value="${esc(e.fecha_iso || "")}" />
             </label>
-            ${field("Lugar", `${b}.eventos.${i}.lugar`, { placeholder: "Ciudad o recinto" })}
-            ${field("Enlace de entradas (opcional)", `${b}.eventos.${i}.link`, { type: "url", placeholder: "https://…", hint: "Si lo pones, aparece “Comprar boletos”. Si no, dice “Próximamente”." })}
+            ${field("Lugar", `${p}.lugar`, { placeholder: "Ciudad o recinto" })}
+            ${more(p, "Enlace de entradas", field("Enlace de entradas (opcional)", `${p}.link`, { type: "url", placeholder: "https://…", hint: "Si lo pones, aparece “Comprar boletos”. Si no, dice “Próximamente”." }), e.link ? 1 : 0)}
           </div>
-        </div>
-      </div>`;
-      }).join("")}
+        </div>`,
+          });
+        })
+        .join("")}
     </section>`;
+  }
+
+  function viewNoticias() {
+    const b = "sections.noticias";
+    const list = get(`${b}.noticias`) || [];
+    list.forEach((n) => {
+      if (n.destino === undefined && (n.link || "").trim()) n.destino = "enlace"; // noticias antiguas: sin marcar cambios
+    });
+    const discos = (get("sections.discografia.discos") || []).map((d) => (d.titulo || "").trim()).filter(Boolean);
+    return `
+    <h2>Noticias</h2>
+    ${intro("Anuncios, lanzamientos y novedades en un carrusel. Cada noticia puede llevar a una sección de la web (por ejemplo, abrir un disco) o a un enlace externo.")}
+    ${sectionSettings("noticias")}
+    <section class="card">
+      <div class="card-head">
+        <h3>Noticias (${list.length})</h3>
+        <button type="button" class="btn primary" data-action="add-noticia">Nueva noticia</button>
+      </div>
+      ${help(`Se muestran en un carrusel que avanza solo, de la más nueva a la más antigua según su fecha (máximo 12). Quien visita puede moverlo con las flechas, los puntos o deslizando. Con 1 noticia se ve fija; con 2 o 3 ocupan todo el ancho y rotan; con más, se ven varias a la vez. Si una noticia tiene “Mostrar hasta”, se oculta sola después de ese día. Si no queda ninguna visible, la sección no aparece en la web.<br><br><strong>Al hacer clic</strong> una noticia puede llevar a una sección de la página (por ejemplo, a Discografía y abrir justo el disco que se lanzó, o a Próximos eventos) o abrir un enlace externo (por ejemplo, la publicación oficial de un evento).`, "Cómo funcionan las noticias")}
+      ${list.length === 0 ? `<div class="empty-list">Todavía no hay noticias.</div>` : ""}
+      ${list
+        .map((n, i) => {
+          const p = `${b}.noticias.${i}`;
+          const d = newsDest(n);
+          const extra = [n.etiqueta, n.boton, n.hasta_iso].filter(Boolean).length;
+          const secOk = (s) => state.sections[s] && state.sections[s].visible !== false;
+          let destino = "";
+          if (d === "seccion") {
+            const discoActual = (n.disco || "").trim();
+            const opcionesDisco = [["", "Solo ir a la sección"], ...discos.map((x) => [x, x])];
+            if (discoActual && !discos.includes(discoActual)) opcionesDisco.push([discoActual, `${discoActual} (ya no existe)`]);
+            destino = `${select("Sección", `${p}.seccion`, [["", "Elige una sección…"], ...NEWS_SECTIONS])}
+            ${n.seccion === "discografia" ? select("Abrir este disco", `${p}.disco`, opcionesDisco) : ""}
+            ${!n.seccion ? `<p class="note warn">Elige a qué sección lleva. Mientras tanto, la noticia no tiene enlace.</p>` : !secOk(n.seccion) ? `<p class="note warn">Esa sección está oculta o no existe, así que la noticia se mostrará sin enlace.</p>` : n.seccion === "discografia" && n.disco && !discos.includes((n.disco || "").trim()) ? `<p class="note warn">Ese disco ya no existe. La noticia llevará solo a la sección.</p>` : ""}`;
+          } else if (d === "enlace") {
+            destino = `${field("Dirección del enlace", `${p}.link`, { type: "url", placeholder: "https://…", hint: "Se abre en otra pestaña. Por ejemplo, la publicación oficial del evento." })}
+            ${!(n.link || "").trim() ? `<p class="note warn">Falta la dirección. Mientras tanto, la noticia no tiene enlace.</p>` : ""}`;
+          }
+          const botonHint = d === "seccion" ? "Si lo dejas vacío dice: Escuchar, Ver eventos, Ver fotos o Conocer la historia, según la sección." : "Si lo dejas vacío dice: Leer más.";
+          return foldItem({
+            kind: "noticia",
+            list: `${b}.noticias`,
+            i,
+            body: `<div class="photo-layout">
+          ${imageField("Imagen (opcional)", `${p}.imagen`, { max: 1400, hint: "Mejor en horizontal (16:9)." })}
+          <div class="stack">
+            ${field("Título", `${p}.titulo`, { placeholder: "Nuevo show en Iquique" })}
+            ${field("Fecha", `${p}.fecha_iso`, { type: "date", hint: "La más nueva va primero." })}
+            ${textarea("Texto", `${p}.texto`, { rows: 4, hint: "Corto: en la web se ven unas 4 líneas." })}
+            ${select("Al hacer clic en la noticia", `${p}.destino`, [["", "No hace nada"], ["seccion", "Llevar a una sección de la web"], ["enlace", "Abrir un enlace externo"]])}
+            ${destino}
+            ${more(p, "Etiqueta, texto del botón y fecha de término", `${field("Etiqueta (opcional)", `${p}.etiqueta`, { placeholder: "Show, Lanzamiento, Prensa…" })}
+            ${d ? field("Texto del botón (opcional)", `${p}.boton`, { placeholder: d === "seccion" ? "Escuchar" : "Leer más", hint: botonHint }) : ""}
+            ${field("Mostrar hasta (opcional)", `${p}.hasta_iso`, { type: "date", hint: "Después de ese día se oculta sola." })}`, extra)}
+          </div>
+        </div>`,
+          });
+        })
+        .join("")}
+    </section>`;
+  }
+
+  // Cuenta las líneas con formato "0:00 Nombre" (mismo formato que usa la web)
+  const contarTiempos = (texto) =>
+    String(texto || "")
+      .split(/\r?\n/)
+      .map((l) => l.replace(/^\s*\[([^\]]+)\]\([^)]*\)/, "$1"))
+      .filter((l) => /^\s*(?:(\d{1,2}):)?(\d{1,2}):(\d{2})\s*[-–—.)]?\s*(.+?)\s*$/.test(l)).length;
+
+  // Tiempos de las canciones: "1:23", "83", "1h2m3s" o "1:02:03". Vacío = sin límite; NaN = no se entiende.
+  function parseTime(v) {
+    v = String(v ?? "").trim().toLowerCase();
+    if (!v) return null;
+    if (/^\d+$/.test(v)) return Number(v);
+    let m = /^(?:(\d+):)?(\d{1,2}):(\d{2})$/.exec(v);
+    if (m) return Number(m[1] || 0) * 3600 + Number(m[2]) * 60 + Number(m[3]);
+    m = /^(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s)?$/.exec(v);
+    if (m && (m[1] || m[2] || m[3])) return Number(m[1] || 0) * 3600 + Number(m[2] || 0) * 60 + Number(m[3] || 0);
+    return NaN;
+  }
+  const ytId = (url) => String(url || "").match(/(?:youtube\.com\/watch\?(?:[^#]*&)?v=|youtu\.be\/|youtube\.com\/embed\/|youtube\.com\/shorts\/|youtube\.com\/live\/)([a-zA-Z0-9_-]{11})/)?.[1] || "";
+  function ytThumbHtml(t) {
+    const id = ytId(t.youtube);
+    if (!t.youtube) return "";
+    if (!id) return `<div class="note warn">Ese enlace no parece de un video de YouTube. Pega la dirección del video (por ejemplo https://www.youtube.com/watch?v=…).</div>`;
+    const s = parseTime(t.inicio);
+    const open = `https://www.youtube.com/watch?v=${id}${s ? `&t=${s}s` : ""}`;
+    return `<div class="yt-thumb"><img src="https://i.ytimg.com/vi/${id}/mqdefault.jpg" alt="" loading="lazy" /><a href="${esc(open)}" target="_blank" rel="noopener">Abrir en YouTube${s ? " en ese minuto" : ""} ↗</a></div>`;
+  }
+  function timeWarnHtml(t) {
+    const a = parseTime(t.inicio);
+    const b = parseTime(t.fin);
+    if (Number.isNaN(a) || Number.isNaN(b)) return `<div class="note warn">No entendí un tiempo. Escríbelo como minutos:segundos, por ejemplo 1:23.</div>`;
+    if (a != null && b != null && b <= a) return `<div class="note warn">“Hasta” tiene que ser mayor que “Desde”; si no, se ignora.</div>`;
+    return "";
+  }
+  async function autoTitle(base) {
+    const url = get(`${base}.youtube`);
+    if (!ytId(url) || (get(`${base}.titulo`) || "").trim()) return;
+    try {
+      const r = await fetch(`https://www.youtube.com/oembed?format=json&url=${encodeURIComponent(url)}`);
+      if (!r.ok) return;
+      const j = await r.json();
+      if (j && j.title && !(get(`${base}.titulo`) || "").trim()) {
+        set(`${base}.titulo`, String(j.title).slice(0, 120));
+        const inp = document.querySelector(`input[data-bind="${base}.titulo"]`);
+        if (inp) inp.value = String(j.title).slice(0, 120);
+      }
+    } catch (_) {
+      /* sin conexión o sin permiso: el nombre se escribe a mano */
+    }
+  }
+  function refreshTrackHints(base) {
+    const t = get(base) || {};
+    const th = document.querySelector(`[data-yt-thumb="${base}"]`);
+    if (th) th.innerHTML = ytThumbHtml(t);
+    const w = document.querySelector(`[data-time-warn="${base}"]`);
+    if (w) w.innerHTML = timeWarnHtml(t);
+  }
+
+  function musicaCards() {
+    const b = "sections.musica";
+    const tracks = get(`${b}.tracks`) || [];
+    const player = `${help("Es un reproductor pequeño, arriba a la izquierda de la web. Las canciones suenan en orden y vuelven a empezar al terminar. Los navegadores no permiten sonido automático hasta que la persona toca o hace clic en la página: si no puede sonar al entrar, empieza con el primer toque. Quien visita puede subir o bajar el volumen con el control del reproductor; “Volumen inicial” es solo el punto de partida.", "Cómo funciona la música")}
+      ${checkbox("Mostrar el reproductor en la web", `${b}.visible`)}
+      ${checkbox("Empezar a sonar al entrar", `${b}.autoplay`)}
+      ${select("Volumen inicial", `${b}.volumen`, [["25", "Bajo"], ["50", "Medio"], ["75", "Alto"], ["100", "Máximo"]])}`;
+    return block("musica", "Música de la web", `${player}
+    <div class="subblock">
+      <div class="card-head">
+        <h4>Canciones (${tracks.length})</h4>
+        <button type="button" class="btn primary" data-action="add-track">Agregar canción</button>
+      </div>
+      ${help(`Cada canción puede ser un archivo MP3 o M4A (hasta ${MAX_AUDIO_MB} MB; un MP3 a 128–192 kbps pesa unos 3 a 6 MB) o un video de YouTube: con YouTube no subes nada, pegas la dirección. Si un video no permite insertarse en otras páginas, esa canción se salta sola. Usa solo música de la banda o que tengas permiso de usar.`, "Sobre los archivos y YouTube")}
+      ${tracks.length === 0 ? `<div class="empty-list">Sin canciones: el reproductor no se muestra.</div>` : ""}
+      ${tracks
+        .map((t, i) => {
+          const p = `${b}.tracks.${i}`;
+          const yt = t.tipo === "youtube";
+          const varias = !!contarTiempos(t.canciones);
+          const conTiempos = [t.inicio, t.fin, t.canciones].filter(Boolean).length;
+          return foldItem({
+            kind: "track",
+            list: `${b}.tracks`,
+            i,
+            actions: moveOnly(`${b}.tracks`, i, tracks.length),
+            body: `${select("Origen", `${p}.tipo`, [["audio", "Archivo MP3 o M4A"], ["youtube", "Video de YouTube"]])}
+        ${field("Nombre que se muestra", `${p}.titulo`, { placeholder: "Letal - Nombre de la canción", hint: varias ? "Si abajo pones canciones con tiempos, se muestran sus nombres en vez de este." : "" })}
+        ${
+          yt
+            ? `${field("Enlace de YouTube", `${p}.youtube`, { type: "url", placeholder: "https://www.youtube.com/watch?v=…", hint: "Pega la dirección del video." })}
+        <div data-yt-thumb="${p}">${ytThumbHtml(t)}</div>`
+            : `<div class="img-field">
+          <span class="label">Archivo</span>
+          ${t.src ? `<audio class="audio-preview" src="${esc(previewSrc(t.src))}" controls preload="none" style="width:100%"></audio>` : `<div class="preview empty">Sin archivo</div>`}
+          <div class="row"><button type="button" class="btn small" data-action="upload-audio" data-path="${p}">${t.src ? "Cambiar archivo" : "Subir canción"}</button></div>
+        </div>`
+        }
+        <div data-time-warn="${p}">${timeWarnHtml(t)}</div>
+        ${more(p, "Desde, hasta y varias canciones en un archivo", `<div class="grid2">
+          ${field("Desde (opcional)", `${p}.inicio`, { placeholder: "0:45", hint: varias ? "Se ignora si pones canciones con tiempos." : "Vacío = desde el principio." })}
+          ${field("Hasta (opcional)", `${p}.fin`, { placeholder: "3:10", hint: varias ? "Limita dónde termina la última canción." : "Vacío = hasta el final." })}
+        </div>
+        <details class="help" ${t.canciones ? "open" : ""}>
+          <summary>Varias canciones en un solo archivo${contarTiempos(t.canciones) ? ` · ${contarTiempos(t.canciones)} canciones` : ""}</summary>
+          <div style="padding:0 12px 12px;display:grid;gap:8px">
+            <p class="muted" style="padding:0">Si subiste un disco o una mezcla completa en un solo archivo, anota dónde empieza cada canción: una por línea, con el tiempo al inicio. Cada línea será una canción del reproductor. Puedes pegar tal cual los capítulos de un video de YouTube.</p>
+            ${textarea("Canciones con tiempos", `${p}.canciones`, { rows: 6, hint: "Ejemplo: 0:00 Intro, 3:45 Segunda canción, 1:02:10 Tercera." })}
+            ${t.canciones && !contarTiempos(t.canciones) ? `<p class="note warn">No se reconoció ninguna línea. Cada una debe empezar con el tiempo, como “0:00 Nombre”.</p>` : ""}
+          </div>
+        </details>`, conTiempos)}`,
+          });
+        })
+        .join("")}
+    </div>`, true);
   }
 
   function viewBiografia() {
@@ -551,14 +892,14 @@
     const hitos = get(`${b}.hitos`) || [];
     return `
     <h2>Biografía</h2>
-    ${sectionBasics("biografia")}
-    ${backgroundCard(b)}
+    ${intro("La historia de la banda: una línea de tiempo, una frase destacada, el texto completo y una foto.")}
+    ${sectionSettings("biografia")}
     <section class="card">
       <div class="card-head">
         <h3>Línea de tiempo (${hitos.length})</h3>
         <button type="button" class="btn primary" data-action="add-hito">Agregar hito</button>
       </div>
-      <p class="muted">Los hitos aparecen arriba de la biografía, en una línea con el año en grande. Funcionan mejor entre 3 y 5, con el texto corto. Ejemplo: 2016 · Nace en Iquique.</p>
+      ${help("Los hitos aparecen arriba de la biografía, en una línea con el año en grande. Funcionan mejor entre 3 y 5, con el texto corto. Ejemplo: 2016 · Nace en Iquique. Usa las flechas para ordenarlos.", "Cómo funciona la línea de tiempo")}
       ${hitos.length === 0 ? `<div class="empty-list">Sin hitos: la línea de tiempo no se muestra.</div>` : ""}
       ${hitos.map((h, i) => `
       <div class="item">
@@ -589,8 +930,9 @@
     const directo = get(`${b}.contacto_directo`) || [];
     return `
     <h2>Redes y correo</h2>
+    ${intro("Los íconos de redes sociales y el correo que aparecen en el costado de la web.")}
     <section class="card">
-      <p class="muted">Estos datos aparecen como íconos redondos en el costado derecho de la web (y bajo el logo en el celular). No hay una sección “Contacto” aparte: el ícono del sobre abre el correo de abajo.</p>
+      ${help(`Estos datos aparecen como íconos redondos en el costado derecho de la web (y bajo el logo en el celular). No hay una sección “Contacto” aparte: el ícono del sobre abre el correo de abajo.`, "Cómo se muestran las redes")}
     </section>
     <datalist id="redes">${["Instagram", "Facebook", "YouTube", "Spotify", "TikTok", "X", "Apple Music", "Bandcamp", "SoundCloud", "Deezer", "WhatsApp"].map((r) => `<option value="${r}">`).join("")}</datalist>
     <section class="card">
@@ -625,7 +967,7 @@
 
   function sortedSections() {
     // “Contacto” ya no es una sección de la página (sus datos van en los íconos), así que no se ordena.
-    return SECTIONS.filter((s) => s.type !== "contacto")
+    return SECTIONS.filter((s) => s.type !== "contacto" && s.type !== "musica")
       .map((s) => ({ ...s, doc: state.sections[s.type] }))
       .filter((s) => s.doc)
       .sort((a, b) => Number(a.doc.order ?? 999) - Number(b.doc.order ?? 999));
@@ -635,8 +977,9 @@
     const list = sortedSections();
     return `
     <h2>Orden de secciones</h2>
+    ${intro("En qué orden aparecen las secciones debajo de la portada, y cuáles se muestran.")}
     <section class="card">
-      <p class="muted">Define en qué orden aparecen las secciones debajo de la portada y cuáles se muestran. Los puntos de la barra lateral de la web siguen este mismo orden.</p>
+      ${help("Sube o baja una sección con las flechas. Los puntos de la barra lateral de la web siguen este mismo orden. Desmarca “Mostrar en la web” para ocultar una sección sin borrar su contenido: cuando la vuelvas a marcar, reaparece como estaba.", "Cómo funciona")}
       ${list.map((s, i) => `
       <div class="item">
         <div class="item-head"><strong>${i + 1}. ${esc(s.doc.title || s.label)}</strong>
@@ -651,6 +994,7 @@
 
   const VIEWS = {
     portada: viewPortada,
+    noticias: viewNoticias,
     galeria: viewGaleria,
     discografia: viewDiscografia,
     eventos: viewEventos,
@@ -679,6 +1023,7 @@
       <span class="brand">LETAL · PANEL</span>
       <div class="topbar-right">
         ${statusPill()}
+        ${state.me && state.me.siteUrl ? `<a class="btn small viewsite" href="${esc(state.me.siteUrl)}" target="_blank" rel="noopener">Ver la web ↗</a>` : ""}
         <button type="button" class="btn primary" data-action="publish">Publicar cambios</button>
       </div>
     </header>
@@ -699,10 +1044,19 @@
       nav.scrollLeft = cur.offsetLeft - (nav.clientWidth - cur.offsetWidth) / 2;
     }
     window.scrollTo(0, y);
+    if (state.focusNew) {
+      const { list, i } = state.focusNew;
+      state.focusNew = null;
+      const d = $app.querySelector(`details.fold[data-list="${list}"][data-i="${i}"]`);
+      if (d) {
+        d.scrollIntoView({ behavior: "smooth", block: "start" });
+        d.querySelector('input[type="text"], input[type="url"], textarea')?.focus({ preventScroll: true });
+      }
+    }
   }
 
   function tabDirty(id) {
-    if (id === "portada") return state.dirty.has("hero");
+    if (id === "portada") return state.dirty.has("hero") || state.dirty.has("section:musica");
     if (id === "orden") return false;
     return state.dirty.has(`section:${id}`);
   }
@@ -719,9 +1073,18 @@
     const btn = document.getElementById("savebtn");
     if (!msg || !btn) return;
     const n = state.dirty.size;
-    msg.textContent = n ? "Tienes cambios sin guardar." : "Todo guardado.";
-    msg.className = `msg ${n ? "dirty" : ""}`;
+    if (n) {
+      msg.textContent = n === 1 ? "Tienes 1 sección con cambios sin guardar." : `Tienes ${n} secciones con cambios sin guardar.`;
+    } else if (state.unpublished) {
+      msg.textContent = "Guardado. Falta publicar para verlo en la web.";
+    } else {
+      msg.textContent = "Todo guardado.";
+    }
+    msg.className = `msg ${n ? "dirty" : state.unpublished ? "pending" : ""}`;
     btn.disabled = !n || state.busy;
+    btn.textContent = state.busy ? "Guardando…" : "Guardar cambios";
+    document.title = `${n ? "● " : ""}Panel de LETAL`;
+    updatePublishButton();
   }
 
   /* ------------------------------ Acciones ------------------------------ */
@@ -748,6 +1111,7 @@
         });
         state.dirty.delete(key);
       }
+      state.unpublished = true;
       toast("Cambios guardados. Toca “Publicar cambios” para verlos en la web.");
       return true;
     } catch (err) {
@@ -774,7 +1138,8 @@
     if (!btn) return;
     const left = lockSeconds();
     btn.disabled = left > 0 || publishing;
-    btn.textContent = left > 0 ? `Publicado · espera ${left} s` : "Publicar cambios";
+    btn.textContent = left > 0 ? `Publicado · espera ${left} s` : state.dirty.size ? "Guardar y publicar" : "Publicar cambios";
+    btn.classList.toggle("attention", left === 0 && !publishing && !state.dirty.size && !!state.unpublished);
   }
 
   function startLock(ms) {
@@ -804,9 +1169,11 @@
     try {
       const res = await api("/api/admin/publish", { method: "POST" });
       if (res && res.local) {
+        state.unpublished = false;
         toast("Guardado. En modo local el sitio ya se actualiza: recarga localhost:4321.", "ok", 6000);
         return;
       }
+      state.unpublished = false;
       startLock(PUBLISH_LOCK_MS);
       toast("Publicando… la web se actualizará en 1 o 2 minutos.");
       await refreshStatus();
@@ -847,7 +1214,8 @@
 
   function ensureSection(type) {
     if (!state.sections[type]) {
-      const order = Math.max(0, ...Object.values(state.sections).map((s) => Number(s.order) || 0)) + 1;
+      // Las noticias van primero (arriba de todo); el resto, al final. Se puede cambiar en "Orden de secciones".
+      const order = type === "noticias" || type === "musica" ? 0 : Math.max(0, ...Object.values(state.sections).map((s) => Number(s.order) || 0)) + 1;
       state.sections[type] = { section_type: type, order, visible: true, background: { type: "none", src: "", opacity: 0.5 }, ...structuredClone(DEFAULTS[type]) };
     }
     const s = state.sections[type];
@@ -860,6 +1228,13 @@
   function eventDateText(iso) {
     const [y, m, d] = iso.split("-");
     return `${Number(d)} ${MONTHS[Number(m) - 1]} ${y}`;
+  }
+
+  // Un elemento recién agregado aparece abierto, a la vista y con el cursor en su primer campo
+  function openNew(list, i) {
+    state.open[list] = i;
+    state.more = {};
+    state.focusNew = { list, i };
   }
 
   async function handleAction(el) {
@@ -921,11 +1296,22 @@
       return;
     }
     if (a === "remove") {
-      if (!confirm("¿Seguro que quieres borrar este elemento? Esta acción no se puede deshacer.")) return;
+      // Se borra al instante y se ofrece "Deshacer" unos segundos (más cómodo que un cuadro de confirmación).
       const list = get(path);
-      list.splice(i, 1);
+      const [removed] = list.splice(i, 1);
+      delete state.open[path];
+      state.more = {};
       markDirty(path);
       render();
+      toast("Elemento borrado.", "warn", 9000, {
+        label: "Deshacer",
+        run: () => {
+          const l = get(path);
+          l.splice(Math.min(i, l.length), 0, removed);
+          markDirty(path);
+          render();
+        },
+      });
       return;
     }
     if (a === "move") {
@@ -933,6 +1319,8 @@
       const j = i + Number(el.dataset.dir);
       if (j < 0 || j >= list.length) return;
       [list[i], list[j]] = [list[j], list[i]];
+      state.open[path] = j; // el elemento movido sigue abierto
+      state.more = {};
       markDirty(path);
       render();
       return;
@@ -1005,6 +1393,7 @@
       const s = ensureSection("discografia");
       s.discos = s.discos || [];
       s.discos.unshift({ titulo: "", año: String(new Date().getFullYear()), cover: "", canciones: "", plataformas: { spotify: "", youtube: "" } });
+      openNew("sections.discografia.discos", 0);
       state.dirty.add("section:discografia");
       render();
       return;
@@ -1017,10 +1406,39 @@
       render();
       return;
     }
+    if (a === "add-track") {
+      const s = ensureSection("musica");
+      s.tracks = s.tracks || [];
+      s.tracks.push({ tipo: "audio", titulo: "", src: "", youtube: "", inicio: "", fin: "", canciones: "" });
+      openNew("sections.musica.tracks", s.tracks.length - 1);
+      state.dirty.add("section:musica");
+      render();
+      return;
+    }
+    if (a === "upload-audio") {
+      const r = await uploadAudioFor();
+      if (r) {
+        set(`${path}.src`, r.url);
+        if (!(get(`${path}.titulo`) || "").trim()) set(`${path}.titulo`, r.name);
+        render();
+        toast("Canción subida. Recuerda guardar los cambios.");
+      }
+      return;
+    }
+    if (a === "add-noticia") {
+      const s = ensureSection("noticias");
+      s.noticias = s.noticias || [];
+      s.noticias.unshift({ fecha_iso: new Date().toISOString().slice(0, 10), titulo: "", texto: "", imagen: "", link: "", etiqueta: "", hasta_iso: "", destino: "", seccion: "", disco: "", boton: "" });
+      openNew("sections.noticias.noticias", 0);
+      state.dirty.add("section:noticias");
+      render();
+      return;
+    }
     if (a === "add-evento") {
       const s = ensureSection("eventos");
       s.eventos = s.eventos || [];
       s.eventos.unshift({ fecha: "", fecha_iso: "", lugar: "", flyer: "", link: "" });
+      openNew("sections.eventos.eventos", 0);
       state.dirty.add("section:eventos");
       render();
       return;
@@ -1062,6 +1480,41 @@
     }
   }
 
+  // Acordeón: abrir un elemento cierra el otro de la misma lista; el estado se recuerda al redibujar
+  document.addEventListener(
+    "toggle",
+    (e) => {
+      const d = e.target;
+      if (!(d instanceof HTMLDetailsElement)) return;
+      if (d.classList.contains("fold")) {
+        const { list } = d.dataset;
+        const i = Number(d.dataset.i);
+        if (d.open) {
+          state.open[list] = i;
+          $app.querySelectorAll("details.fold").forEach((o) => {
+            if (o !== d && o.dataset.list === list && o.open) o.open = false;
+          });
+        } else if (state.open[list] === i) delete state.open[list];
+      } else if (d.classList.contains("block")) state.openBlock[d.dataset.block] = d.open;
+      else if (d.classList.contains("more")) state.more[d.dataset.more] = d.open;
+    },
+    true,
+  );
+  // El título y el resumen de la fila siguen lo que se escribe
+  function refreshFold(el) {
+    const d = el.closest("details.fold");
+    if (!d) return;
+    const info = foldInfo(d.dataset.kind, d.dataset.list, Number(d.dataset.i));
+    d.querySelector(".fold-title").innerHTML = `<strong>${info.title}</strong>${foldMeta(info.meta)}`;
+  }
+
+  document.addEventListener("keydown", (e) => {
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === "s") {
+      e.preventDefault();
+      if (state.dirty.size && !state.busy) saveAll();
+    }
+  });
+
   document.addEventListener("click", (e) => {
     const el = e.target.closest("[data-action]");
     if (!el || el.disabled) return;
@@ -1069,12 +1522,17 @@
   });
   document.addEventListener("input", (e) => {
     const el = e.target.closest("[data-bind]");
-    if (el && el.dataset.kind !== "event-date" && el.dataset.kind !== "date-iso") handleInput(el);
+    if (el && el.dataset.kind !== "event-date" && el.dataset.kind !== "date-iso") {
+      handleInput(el);
+      refreshFold(el);
+    }
   });
   document.addEventListener("change", (e) => {
     const el = e.target.closest("[data-bind]");
     if (!el) return;
     handleInput(el);
+    refreshFold(el);
+    refreshBlockMeta();
     // "Conciertos" y "conciertos" son lo mismo: se unifica con la primera escritura usada.
     const gm = /^sections\.galeria\.images\.(\d+)\.(category|album)$/.exec(el.dataset.bind);
     if (gm) {
@@ -1089,8 +1547,19 @@
         set(el.dataset.bind, canon);
       }
     }
+    // Noticias: elegir a dónde lleva cambia los campos que se muestran.
+    if (/^sections\.noticias\.noticias\.\d+\.(destino|seccion)$/.test(el.dataset.bind)) render();
     // Cambiar el tipo de fondo o la visibilidad modifica lo que se muestra.
     if (/\.background\.type$/.test(el.dataset.bind)) render();
+    // Canciones: cambiar el origen cambia los campos; el enlace y los tiempos solo refrescan sus avisos (sin redibujar, para no perder el foco).
+    const tm = /^(sections\.musica\.tracks\.\d+)\.(tipo|youtube|inicio|fin)$/.exec(el.dataset.bind);
+    if (tm) {
+      if (tm[2] === "tipo") render();
+      else {
+        if (tm[2] === "youtube") void autoTitle(tm[1]);
+        refreshTrackHints(tm[1]);
+      }
+    }
   });
   // Buscador, filtros y valores para las próximas subidas de la galería
   function galInput(el) {

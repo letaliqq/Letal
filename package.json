@@ -9,10 +9,10 @@
     "astro": "astro"
   },
   "dependencies": {
-    "@tailwindcss/vite": "^4.1.4",
-    "astro": "^5.17.3",
-    "astro-loading-indicator": "^0.7.0",
-    "sharp": "^0.34.1",
-    "tailwindcss": "^4.1.4"
+    "@tailwindcss/vite": "^4.3.5",
+    "astro": "^5.18.2",
+    "astro-loading-indicator": "^0.7.1",
+    "sharp": "^0.34.5",
+    "tailwindcss": "^4.3.5"
   }
 }

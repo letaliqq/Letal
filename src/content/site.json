@@ -1,7 +1,7 @@
 {
   "hero": {
     "title": "Fear, Bloody, Horror and Pain.",
-    "videoSrc": "/videos/bg_1.mp4",
+    "videoSrc": "https://media.letaliqq.com/videos/2026/d07d9498-0bda-43cf-a111-3463e1a6ab59.mp4",
     "backgroundImage": "/images/hero-bg.jpg",
     "primaryButtonText": "PRÓXIMOS EVENTOS",
     "primaryButtonLink": "#eventos",
@@ -42,7 +42,7 @@
       "order": 2,
       "background": {
         "type": "video",
-        "src": "/videos/bg_2.mp4",
+        "src": "https://media.letaliqq.com/videos/2026/6d454c9d-fb87-4521-a916-73a65aebac3d.mp4",
         "opacity": 0.8
       },
       "discos": [
@@ -94,7 +94,7 @@
       "order": 4,
       "background": {
         "type": "video",
-        "src": "/videos/nube.mp4",
+        "src": "https://media.letaliqq.com/videos/2026/799aead3-35bf-4fb2-b1c5-d64105c9ccde.mp4",
         "opacity": 1
       },
       "imagen": "/images/backgrounds/bg_3.jpg",
@@ -123,7 +123,7 @@
       "order": 5,
       "background": {
         "type": "video",
-        "src": "/videos/fire2.mp4",
+        "src": "",
         "opacity": 0.6
       },
       "contacto": [

@@ -72,6 +72,7 @@ const enlaces = (d: Props["discos"][number]) =>
               type="button"
               class="disc-open"
               data-dialog={`disc-dialog-${i}`}
+              data-disc-title={d.titulo}
               disabled={!escuchable}
               aria-haspopup="dialog"
               aria-label={`Escuchar ${d.titulo}`}
@@ -817,6 +818,19 @@ const enlaces = (d: Props["discos"][number]) =>
       { rootMargin: "800px 0px" }
     );
     io.observe(sec);
+  }
+
+  // Una noticia puede pedir que se abra un disco (por su título)
+  const wd = window as unknown as { __discAbrir?: boolean };
+  if (!wd.__discAbrir) {
+    wd.__discAbrir = true;
+    const limpio = (s: unknown) => String(s ?? "").trim().toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+    document.addEventListener("letal:abrir-disco", (e) => {
+      const titulo = limpio((e as CustomEvent).detail?.titulo);
+      if (!titulo) return;
+      const btn = Array.from(document.querySelectorAll<HTMLButtonElement>(".disc-open")).find((b) => limpio(b.dataset.discTitle) === titulo);
+      if (btn && !btn.disabled) btn.click();
+    });
   }
 
   document.addEventListener("astro:page-load", () => {
