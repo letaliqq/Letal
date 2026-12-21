@@ -3,6 +3,7 @@ import { asset } from "../lib/utils";
 import { Image } from "astro:assets";
 import type { ImageMetadata } from "astro";
 import LogoLetal from "../assets/Letal_Grunge.png";
+import LogoProyectado from "../assets/Letal_Vector.png"; // el del telón: versión limpia, distinta a la de la portada
 import { ICON_PATHS, STROKE_ICONS, type Social } from "../lib/social";
 import "../styles/global.css";
 
@@ -143,14 +144,10 @@ const {
 {
   lock && (
     <button type="button" class="telon" data-telon aria-label="LETAL: entrar a la web">
-      <svg class="telon-borde" viewBox="0 0 1200 40" preserveAspectRatio="none" aria-hidden="true">
-        <path d="M0 40V22C50 2 100 2 150 22S250 42 300 22 400 2 450 22 550 42 600 22 700 2 750 22 850 42 900 22 1000 2 1050 22 1150 42 1200 22V40Z" />
-      </svg>
-      <span class="telon-tela" aria-hidden="true" />
-      <span class="telon-frente">
-        <Image src={LogoLetal} alt="" widths={[480, 760, 1100]} sizes="(min-width: 1024px) 760px, 80vw" loading="eager" decoding="async" />
-        <span class="telon-texto">Toca para entrar</span>
-      </span>
+      {/* Fuente del logo proyectado: no se muestra, se dibuja en el lienzo */}
+      <Image src={LogoProyectado} alt="" widths={[480, 760]} sizes="(min-width: 1024px) 760px, 80vw" loading="eager" decoding="async" class="telon-fuente" data-telon-logo />
+      <canvas class="telon-lienzo" data-telon-lienzo aria-hidden="true" />
+      <span class="telon-texto">Toca para entrar</span>
     </button>
   )
 }
@@ -196,7 +193,7 @@ const {
   .hero[data-hero-lock="1"] .hero-img,
   .hero[data-hero-lock="1"] .hero-bg :global(.hero-img-tag) {
     opacity: 0;
-    transition-duration: 1.4s;
+    transition-duration: 1s;
   }
   :global(html.hero-open) .hero[data-hero-lock="1"] .hero-bg video,
   :global(html.hero-open) .hero[data-hero-lock="1"] .hero-img,
@@ -301,54 +298,42 @@ const {
     filter: brightness(var(--logo-brightness)) contrast(1.05) drop-shadow(0 0 28px rgba(255, 255, 255, 0.08)) drop-shadow(0 14px 38px rgba(0, 0, 0, 0.7));
   }
 
-  /* ---------- Telón de entrada ---------- */
+  /* ---------- Telón de entrada ----------
+     Negro completo. El logo proyectado, la linterna y la caída se dibujan en el lienzo (ver el script) */
   .telon {
     position: fixed;
     inset: 0;
     z-index: 1000; /* sobre la barra lateral y el reproductor */
-    display: grid;
-    place-items: center;
     width: 100%;
     margin: 0;
     padding: 0;
     border: 0;
-    background: none;
+    background: #000;
     color: inherit;
     font: inherit;
+    cursor: none; /* la linterna hace de puntero */
+    touch-action: none; /* el dedo mueve la linterna */
     -webkit-tap-highlight-color: transparent;
   }
-  /* La tela: pliegues verticales, sombra arriba y abajo */
-  .telon-tela {
+  .telon :global(.telon-fuente) {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    opacity: 0;
+    pointer-events: none;
+  }
+  .telon-lienzo {
     position: absolute;
     inset: 0;
-    background:
-      linear-gradient(to bottom, rgba(0, 0, 0, 0.75) 0%, rgba(0, 0, 0, 0) 24%, rgba(0, 0, 0, 0) 70%, rgba(0, 0, 0, 0.85) 100%),
-      radial-gradient(ellipse 60% 55% at 50% 45%, rgba(255, 255, 255, 0.07), rgba(0, 0, 0, 0) 70%),
-      repeating-linear-gradient(90deg, #050505 0, #161616 2.6vw, #2a2a2a 3.8vw, #141414 5.2vw, #050505 8vw);
-  }
-  /* Borde ondulado: asoma por arriba cuando la tela cae */
-  .telon-borde {
-    position: absolute;
-    left: 0;
-    bottom: calc(100% - 1px);
     width: 100%;
-    height: 40px;
-    fill: #0d0d0d;
-  }
-  .telon-frente {
-    position: relative;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: clamp(1.25rem, 4vh, 2.25rem);
-  }
-  .telon-frente :global(img) {
-    display: block;
-    height: auto;
-    width: min(78vw, calc(50svh * 1.289), 760px);
-    filter: drop-shadow(0 18px 34px rgba(0, 0, 0, 0.85));
+    height: 100%;
   }
   .telon-texto {
+    position: absolute;
+    bottom: clamp(1.5rem, 9vh, 5rem);
+    left: 0;
+    right: 0;
+    text-align: center;
     font-family: "Space Mono", ui-monospace, monospace;
     font-size: 0.72rem;
     letter-spacing: 0.3em;
@@ -370,18 +355,24 @@ const {
     outline: 1px solid rgba(255, 255, 255, 0.6);
     outline-offset: 10px;
   }
-  /* La caída: toma velocidad como una tela que se suelta */
   .telon.cae {
     pointer-events: none;
-    transform: translateY(calc(100% + 40px));
-    transition: transform 1.25s cubic-bezier(0.55, 0, 0.8, 0.35);
+    background: none;
+  }
+  /* El cursor de borde (CursorEdge) no aparece mientras la linterna hace de puntero */
+  :global(html:has(.telon:not(.cae)) .cursor-edge) {
+    display: none !important;
+  }
+  .telon.cae .telon-texto {
+    animation: none;
+    opacity: 0;
+    transition: opacity 0.2s ease;
   }
   @media (prefers-reduced-motion: reduce) {
     .telon-texto {
       animation: none;
     }
     .telon.cae {
-      transform: none;
       opacity: 0;
       transition: opacity 0.4s ease;
     }
@@ -538,9 +529,243 @@ const {
     document.addEventListener("keydown", onKey);
     window.addEventListener("scroll", onScroll);
 
-    function abrir() {
-      if (!html.classList.contains("hero-locked")) return;
+    // Tiempos de la caída, en segundos
+    const DESFASE = 0.18; // cuánto tarda en soltarse el lado opuesto al que tocaron
+    const CAIDA = 0.47; // lo que demora en caer cada parte de la tela
+    const quieto = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const limitar = (v: number, min: number, max: number) => Math.min(max, Math.max(min, v));
+
+    /* El telón es negro. Encima se proyecta el logo, tenue y en movimiento; la linterna (el puntero o el dedo)
+       ilumina los pliegues y el logo donde apunta. Al tocar, la tela cae. */
+    const lienzo = telon.querySelector<HTMLCanvasElement>("[data-telon-lienzo]")!;
+    const g = lienzo.getContext("2d")!;
+    const logo = telon.querySelector<HTMLImageElement>("[data-telon-logo]")!; // independiente del logo de la portada
+    const nuevo = (w: number, h: number) => {
+      const c = document.createElement("canvas");
+      c.width = Math.max(1, Math.ceil(w));
+      c.height = Math.max(1, Math.ceil(h));
+      return { c, g: c.getContext("2d")! };
+    };
+    type Capa = ReturnType<typeof nuevo>;
+    // Todas las medidas van en píxeles del lienzo
+    let W = 0;
+    let H = 0;
+    let esc = 1;
+    let pliegue = 1; // ancho de un pliegue
+    let radio = 1; // alcance de la linterna
+    let centro = { x: 0, y: 0, w: 1, h: 1 }; // punto alrededor del que se pasea el logo proyectado, y su tamaño
+    let tela: Capa; // los pliegues, iluminados
+    let sombras: Capa; // las sombras de los pliegues, para oscurecer el logo proyectado
+    let foco: Capa; // forma de la luz
+    let haz: Capa; // lo que se ve dentro de la luz
+    let plano: Capa; // el logo sin deformar, a su tamaño final
+    let proy: Capa; // el logo deformado por la tela
+
+    function medir() {
+      const w = telon!.clientWidth;
+      const h = telon!.clientHeight;
+      esc = Math.min(window.devicePixelRatio || 1, 1.5, 1600 / w);
+      W = lienzo.width = Math.ceil(w * esc);
+      H = lienzo.height = Math.ceil(h * esc);
+      pliegue = Math.max(56, w * 0.08) * esc;
+      radio = limitar(Math.min(w, h) * 0.34, 130, 270) * esc;
+
+      const ancho = Math.min(w * 0.68, h * 0.56, 640) * esc;
+      const altura = ancho * (948 / 1222); // proporción del logo
+      centro = { x: (W - ancho) / 2, y: H * 0.44 - altura / 2, w: ancho, h: altura };
+
+      tela = nuevo(W, H);
+      sombras = nuevo(W, 1);
+      for (let px = 0; px < W; px += pliegue) {
+        const luz = tela.g.createLinearGradient(px, 0, px + pliegue, 0);
+        const som = sombras.g.createLinearGradient(px, 0, px + pliegue, 0);
+        // posición dentro del pliegue, brillo de la tela, sombra sobre el logo
+        for (const [p, b, s] of [[0, 4, 0.5], [0.3, 38, 0.18], [0.48, 84, 0], [0.66, 34, 0.2], [1, 4, 0.5]]) {
+          luz.addColorStop(p, `rgb(${b},${b},${b})`);
+          som.addColorStop(p, `rgba(0,0,0,${s})`);
+        }
+        tela.g.fillStyle = luz;
+        tela.g.fillRect(px, 0, pliegue + 1, H);
+        sombras.g.fillStyle = som;
+        sombras.g.fillRect(px, 0, pliegue, 1);
+      }
+
+      const d = radio * 2;
+      foco = nuevo(d, d);
+      const l = foco.g.createRadialGradient(radio, radio, 0, radio, radio, radio);
+      l.addColorStop(0, "rgba(0,0,0,1)");
+      l.addColorStop(0.45, "rgba(0,0,0,0.85)");
+      l.addColorStop(0.75, "rgba(0,0,0,0.3)");
+      l.addColorStop(1, "rgba(0,0,0,0)");
+      foco.g.fillStyle = l;
+      foco.g.fillRect(0, 0, d, d);
+      haz = nuevo(d, d);
+      proy = nuevo(centro.w, centro.h * 1.16);
+      plano = nuevo(centro.w, centro.h);
+      if (logo.complete && logo.naturalWidth) plano.g.drawImage(logo, 0, 0, plano.c.width, plano.c.height);
+    }
+
+    // Dibuja el logo ondulado por la tela y con la sombra de los pliegues. "x" es dónde va en la pantalla
+    function proyectar(x: number, s: number) {
+      const { c, g: p } = proy;
+      p.globalCompositeOperation = "source-over";
+      p.clearRect(0, 0, c.width, c.height);
+      const col = 3;
+      const margen = centro.h * 0.08;
+      for (let i = 0; i < c.width; i += col) {
+        const u = ((x + i) / pliegue) * Math.PI * 2;
+        const dy = Math.sin(u) * centro.h * 0.018 + Math.sin(u * 0.31 - s * 1.7) * centro.h * 0.035;
+        p.drawImage(plano.c, i, 0, col, plano.c.height, i, margen + dy, col, plano.c.height);
+      }
+      p.globalCompositeOperation = "source-atop";
+      p.drawImage(sombras.c, x, 0, c.width, 1, 0, 0, c.width, c.height);
+    }
+
+    // Linterna: sigue al puntero o al dedo; si nadie la mueve, recorre sola el telón
+    let puntero: { x: number; y: number } | null = null;
+    let luz: { x: number; y: number } | null = null;
+    const apuntar = (e: PointerEvent) => (puntero = { x: e.clientX, y: e.clientY });
+    const soltarLuz = (e: PointerEvent) => {
+      if (e.type === "pointerleave" || e.pointerType !== "mouse") puntero = null;
+    };
+    telon.addEventListener("pointermove", apuntar);
+    telon.addEventListener("pointerdown", apuntar);
+    telon.addEventListener("pointerup", soltarLuz);
+    telon.addEventListener("pointercancel", soltarLuz);
+    telon.addEventListener("pointerleave", soltarLuz);
+
+    const inicio = performance.now();
+    let antes = inicio;
+    let toque = 0; // momento en que empezó a caer
+    let ladoIzq = true;
+    let alCaer = () => {};
+    let logoX = 0; // posición del logo proyectado
+    let logoY = 0;
+
+    function cuadro(ahora: number) {
+      if (!telon!.isConnected) return;
+      const dt = limitar((ahora - antes) / 1000, 0, 0.1);
+      antes = ahora;
+      const s = quieto ? 0 : Math.max(0, ahora - inicio) / 1000;
+      const margenY = centro.h * 0.08;
+
+      // El logo se pasea por el telón; al tocar, se queda donde está y cae con la tela
+      if (!toque) {
+        const libreX = Math.min(W * 0.18, Math.max(0, (W - centro.w) / 2));
+        const libreY = Math.min(H * 0.1, Math.max(0, centro.y));
+        logoX = Math.sin(s * 0.55) * libreX;
+        logoY = Math.sin(s * 0.83 + 0.6) * libreY;
+      }
+      const lx = centro.x + logoX;
+      const ly = centro.y + logoY - margenY;
+      proyectar(lx, s);
+
+      if (toque) {
+        const c = Math.max(0, ahora - toque) / 1000;
+        if (c >= DESFASE + CAIDA) return alCaer();
+        caer(c, lx, ly);
+      } else {
+        const meta = puntero
+          ? { x: puntero.x * esc, y: puntero.y * esc }
+          : { x: W / 2 + Math.sin(s * 0.9) * W * 0.3, y: centro.y + centro.h / 2 + Math.sin(s * 1.3) * H * 0.16 };
+        if (!luz) luz = meta;
+        const f = 1 - Math.exp(-dt * (puntero ? 16 : 3));
+        luz = { x: luz.x + (meta.x - luz.x) * f, y: luz.y + (meta.y - luz.y) * f };
+
+        g.fillStyle = "#000";
+        g.fillRect(0, 0, W, H);
+        g.globalAlpha = 0.2; // proyección tenue, visible sin la linterna
+        g.drawImage(proy.c, lx, ly);
+        g.globalAlpha = 1;
+        // Lo que ilumina la linterna: pliegues y logo, recortados con la forma de la luz
+        const ox = luz.x - radio;
+        const oy = luz.y - radio;
+        const z = haz.g;
+        z.globalCompositeOperation = "source-over";
+        z.clearRect(0, 0, haz.c.width, haz.c.height);
+        z.drawImage(tela.c, -ox, -oy);
+        z.drawImage(proy.c, lx - ox, ly - oy);
+        z.globalCompositeOperation = "lighter"; // el logo brilla bajo la luz
+        z.globalAlpha = 0.35;
+        z.drawImage(proy.c, lx - ox, ly - oy);
+        z.globalAlpha = 1;
+        z.globalCompositeOperation = "destination-in";
+        z.drawImage(foco.c, 0, 0);
+        g.drawImage(haz.c, ox, oy);
+      }
+      requestAnimationFrame(cuadro);
+    }
+
+    // La tela cae por columnas: se suelta primero del lado tocado, ondea y toma velocidad
+    function caer(c: number, lx: number, ly: number) {
+      const col = 2;
+      const ondas = W / esc < 768 ? 2.5 : 4.5; // ondulaciones a lo ancho
+      const alto = 0.045 * H; // altura de la ondulación
+      g.clearRect(0, 0, W, H);
+      for (let x = 0; x < W; x += col) {
+        const u = ladoIzq ? x / W : 1 - x / W;
+        const tau = Math.max(0, c - DESFASE * u) / CAIDA; // 0: sujeta, 1: ya cayó
+        if (tau >= 1) continue;
+        const suelta = Math.min(1, tau * 3);
+        const fase = u * ondas * Math.PI * 2 - c * 11;
+        const y = tau * tau * (H + alto * 2) + Math.sin(fase) * alto * suelta - alto * suelta * 0.4;
+        if (y >= H) continue;
+        g.fillStyle = "#000";
+        g.fillRect(x, y, col, H - y);
+        // Mientras cae, los pliegues se insinúan y se mecen de lado
+        const sx = limitar(x + Math.sin(fase * 0.7 + 1) * 14 * esc * suelta, 0, W - col);
+        g.globalAlpha = suelta * (0.34 + 0.16 * Math.cos(fase));
+        g.drawImage(tela.c, sx, 0, col, H, x, y, col, H);
+        g.globalAlpha = 1;
+        // El logo cae pegado a la tela
+        const px = sx - lx;
+        if (px >= 0 && px <= proy.c.width - col) {
+          g.globalAlpha = 0.2 + 0.5 * suelta;
+          g.drawImage(proy.c, px, 0, col, proy.c.height, x, y + ly, col, proy.c.height);
+          g.globalAlpha = 1;
+        }
+        g.fillStyle = `rgba(150,150,150,${(suelta * 0.35).toFixed(3)})`; // borde superior
+        g.fillRect(x, y, col, 2 * esc);
+      }
+    }
+
+    const remedir = () => {
+      if (telon!.isConnected && !toque) medir();
+    };
+    medir();
+    window.addEventListener("resize", remedir);
+    logo.addEventListener("load", remedir);
+    void document.fonts?.ready.then(remedir);
+    requestAnimationFrame(cuadro);
+
+    // Lo demás aparece en orden, cuando la tela termina de caer
+    function aparecer() {
+      const base = (DESFASE + CAIDA) * 1000;
+      const orden: [string, number][] = [
+        [".hero-tagline", 0],
+        [".hero-actions", 130],
+        [".hero-social", 200],
+        [".hero-scroll", 260],
+        [".mp", 330],
+        [".rail-nav, .rail-social", 430],
+      ];
+      for (const [sel, espera] of orden) {
+        document.querySelectorAll<HTMLElement>(sel).forEach((el) =>
+          el.animate([{ opacity: 0, translate: "0 12px" }, {}], { duration: 650, delay: base + espera, easing: "cubic-bezier(0.22, 1, 0.36, 1)", fill: "backwards" }),
+        );
+      }
+    }
+
+    function soltar() {
       html.classList.remove("hero-locked");
+      document.removeEventListener("touchmove", onTouch);
+      document.removeEventListener("wheel", onWheel);
+      document.removeEventListener("keydown", onKey);
+      window.removeEventListener("scroll", onScroll);
+    }
+
+    function abrir(desdeIzquierda: boolean) {
+      if (telon!.classList.contains("cae")) return;
       html.classList.add("hero-open"); // aparece el video de fondo, desde su inicio y junto con la música
       hero!.querySelectorAll<HTMLVideoElement>(".hero-bg video").forEach((v) => {
         try {
@@ -548,17 +773,26 @@ const {
         } catch (_) {}
         void v.play?.().catch(() => {});
       });
-      document.removeEventListener("touchmove", onTouch);
-      document.removeEventListener("wheel", onWheel);
-      document.removeEventListener("keydown", onKey);
-      window.removeEventListener("scroll", onScroll);
       telon!.classList.add("cae");
-      window.setTimeout(() => telon!.remove(), 1400);
+      telon!.blur();
+      if (quieto) {
+        // Quien pidió menos movimiento solo ve un fundido
+        soltar();
+        window.setTimeout(() => telon!.remove(), 450);
+        return;
+      }
+      aparecer();
+      ladoIzq = desdeIzquierda;
+      alCaer = () => {
+        soltar();
+        telon!.remove();
+      };
+      toque = performance.now();
     }
 
     // Este clic es la interacción que el navegador exige para que suene la música
-    telon.addEventListener("click", () => {
-      abrir();
+    telon.addEventListener("click", (e) => {
+      abrir(e.detail === 0 || e.clientX < window.innerWidth / 2); // con el teclado (detail 0) se suelta desde la izquierda
       document.dispatchEvent(new Event("letal:entrar"));
     });
   }
